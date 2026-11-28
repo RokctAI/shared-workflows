@@ -1,0 +1,4 @@
+# actionlint v1.6.24 (universal-linter) predates GitHub's ubuntu-24.04 runner label.
+self-hosted-runner:
+  labels:
+    - ubuntu-24.04
