@@ -23,7 +23,9 @@ import os
 from compliance.base import (
     register_ast_function_def,
     register_file_checker,
-    is_frappe_whitelisted,
+    is_api_handler,
+    tag_pulsar_new_handler,
+    tag_pulsar_new_call,
     matches_known_api_path,
     get_known_api_paths,
 )
@@ -47,8 +49,9 @@ from compliance.base import (
 # ─────────────────────────────────────────────────────────────────────────────
 
 @register_ast_function_def
+@tag_pulsar_new_handler
 def check_layer2_function_def(visitor, node):
-    is_whitelisted = is_frappe_whitelisted(node)
+    is_whitelisted = is_api_handler(node, visitor.filename)
 
     if is_whitelisted and not matches_known_api_path(visitor.filename):
         # Do NOT silently pass: layer-2 type safety was skipped for this function.

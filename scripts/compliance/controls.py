@@ -44,9 +44,9 @@ CONTROLS = {
     # ── Layer 2 — API contracts & structure ─────────────────────────────────
     # KNOWN GAP: structural presence check only — the path glob is self-satisfying
     # and validates nothing about API conventions. See layer_2.py and the README.
-    "api-unknown-path":      {"title": "Whitelisted function present; path NOT validated against API conventions (known gap)", "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.26", "severity": "warning"},
-    "api-docstring":         {"title": "Whitelisted API missing docstring",       "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.25", "severity": "warning"},
-    "api-type-safety":       {"title": "Whitelisted API missing type hints",      "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.28", "severity": "error"},
+    "api-unknown-path":      {"title": "Gateway-exposed function present; path NOT validated against API conventions (known gap)", "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.26", "severity": "warning"},
+    "api-docstring":         {"title": "Gateway API missing docstring",       "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.25", "severity": "warning"},
+    "api-type-safety":       {"title": "Gateway API missing type hints",      "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.28", "severity": "error"},
     "flutter-dynamic-type":  {"title": "Raw 'dynamic' types in Flutter",          "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.28", "severity": "warning"},
     "structural-special-dirs": {"title": "Python files under forbidden dirs",     "layer": "2",  "soc2": "CC8.1", "iso27001": "A.8.9",  "severity": "error"},
 
@@ -89,7 +89,7 @@ CONTROLS = {
 
     # ── Layer 12 — Observability ────────────────────────────────────────────
     # KNOWN GAP: same self-satisfying path glob as api-unknown-path.
-    "obs-unknown-api-path":  {"title": "Whitelisted function present; observability skipped, path NOT validated (known gap)", "layer": "12", "soc2": "CC7.2", "iso27001": "A.8.16", "severity": "warning"},
+    "obs-unknown-api-path":  {"title": "Gateway-exposed function present; observability skipped, path NOT validated (known gap)", "layer": "12", "soc2": "CC7.2", "iso27001": "A.8.16", "severity": "warning"},
     "obs-trace-logging":     {"title": "API without trace-id/stderr logging",     "layer": "12", "soc2": "CC7.2", "iso27001": "A.8.15", "severity": "error"},
     "obs-db-tracing":        {"title": "DB query without trace propagation",      "layer": "12", "soc2": "CC7.2", "iso27001": "A.8.15", "severity": "error"},
     # Deliberately a warning, not an error: the fleet has ~174 existing copies of
