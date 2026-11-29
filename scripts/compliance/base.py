@@ -92,6 +92,44 @@ def is_api_handler(node, filename):
     return is_frappe_whitelisted(node) or is_pulsar_handler(node, filename)
 
 
+def tag_pulsar_new_handler(func):
+    """Mark findings a function-def checker adds for a Pulsar-only handler
+    (not @whitelist) as `pulsar_new`: they come from the new Pulsar detection."""
+    def wrapper(visitor, node):
+        n = len(visitor.errors)
+        func(visitor, node)
+        if is_pulsar_handler(node, visitor.filename) and not is_frappe_whitelisted(node):
+            for e in visitor.errors[n:]:
+                e["pulsar_new"] = True
+    wrapper.__name__ = func.__name__
+    wrapper.__doc__ = func.__doc__
+    return wrapper
+
+
+def is_fx_call(node):
+    """True for fx.<name>(...) and fx.db.<name>(...) calls (pulsar.sdk_fx_v16)."""
+    f = getattr(node, "func", None)
+    if not isinstance(f, ast.Attribute):
+        return False
+    v = f.value
+    if isinstance(v, ast.Name) and v.id == "fx":
+        return True
+    return isinstance(v, ast.Attribute) and v.attr == "db" and isinstance(v.value, ast.Name) and v.value.id == "fx"
+
+
+def tag_pulsar_new_call(func):
+    """Mark findings a call checker adds for an fx.* call as `pulsar_new`."""
+    def wrapper(visitor, node):
+        n = len(visitor.errors)
+        func(visitor, node)
+        if is_fx_call(node):
+            for e in visitor.errors[n:]:
+                e["pulsar_new"] = True
+    wrapper.__name__ = func.__name__
+    wrapper.__doc__ = func.__doc__
+    return wrapper
+
+
 def matches_known_api_path(filename):
     # Pulsar cmd files are always on a gateway path.
     if is_pulsar_cmd_file(filename):

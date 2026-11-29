@@ -26,11 +26,14 @@ from compliance.base import (
     register_ast_call,
     register_file_checker,
     is_api_handler,
+    tag_pulsar_new_handler,
+    tag_pulsar_new_call,
     matches_known_api_path,
     get_known_api_paths,
 )
 
 @register_ast_function_def
+@tag_pulsar_new_handler
 def check_layer12_observability(visitor, node):
     is_whitelisted = is_api_handler(node, visitor.filename)
 
@@ -81,6 +84,7 @@ def check_layer12_observability(visitor, node):
             })
 
 @register_ast_call
+@tag_pulsar_new_call
 def check_layer12_db_tracing(visitor, node):
     is_frappe_db_call = False
     if isinstance(node.func, ast.Attribute):

@@ -979,6 +979,24 @@ class TestPulsarCompliance(unittest.TestCase):
         self.assertEqual("warning", sev["api-type-safety"])
         self.assertEqual("warning", sev["obs-trace-logging"])
 
+    def test_whitelisted_function_under_pulsar_stays_error(self):
+        src = ('import frappe\n@frappe.whitelist()\ndef get_thing(x):\n    return {}\n')
+        full = _write(self.root, "app/pulsar/cmds.py", src)
+        sev = {e["check"]: e["severity"] for e in scan_file(full)}
+        self.assertEqual("error", sev["api-type-safety"])
+
+    def test_frappe_db_call_under_pulsar_stays_error(self):
+        src = ('import frappe\ndef q():\n    return frappe.get_all("User")\n')
+        full = _write(self.root, "app/pulsar/lib/q.py", src)
+        sev = {e["check"]: e["severity"] for e in scan_file(full)}
+        self.assertEqual("error", sev["obs-db-tracing"])
+
+    def test_fx_db_call_is_warning(self):
+        src = ('from pulsar import sdk_fx_v16 as fx\ndef q():\n    return fx.get_all("User")\n')
+        full = _write(self.root, "app/pulsar/lib/q.py", src)
+        sev = {e["check"]: e["severity"] for e in scan_file(full)}
+        self.assertEqual("warning", sev["obs-db-tracing"])
+
     def test_pulsar_override_to_error_wins(self):
         src = 'def get_thing(x):\n    return {}\n'
         full = _write(self.root, "app/pulsar/cmds.py", src)

@@ -107,10 +107,11 @@ def scan_file(filepath, severity_overrides=None):
     # Annotate every finding with its check-id, severity, and control IDs
     for err in errors:
         controls.annotate(err, severity_overrides)
-        # Pulsar rollout: checks that never saw Pulsar code before start as
-        # warnings there. A repo's compliance.config.json override still wins.
+        # Pulsar rollout: findings from the NEW Pulsar detection start as
+        # warnings. Findings the old checks already raised stay as they were.
+        # A repo's compliance.config.json override still wins.
         if (err["severity"] == "error" and err["check"] in PULSAR_WARN_FIRST
-                and "/pulsar/" in "/" + filepath.replace("\\", "/").lower()
+                and err.get("pulsar_new")
                 and not (severity_overrides and err["check"] in severity_overrides)):
             err["severity"] = "warning"
 

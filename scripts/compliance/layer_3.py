@@ -22,9 +22,10 @@ import ast
 import os
 import sys
 import subprocess
-from compliance.base import register_ast_call
+from compliance.base import register_ast_call, tag_pulsar_new_call
 
 @register_ast_call
+@tag_pulsar_new_call
 def check_layer3_sql_injection(visitor, node):
     is_db_sql = False
     is_fx_sql = False
