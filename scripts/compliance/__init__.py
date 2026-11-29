@@ -75,6 +75,10 @@ def is_template_syntax_error(source, filepath):
         return False
 
 
+# Checks that only just started seeing Pulsar code. Warning until the SDK repos are cleaned.
+PULSAR_WARN_FIRST = {"api-type-safety", "api-docstring", "obs-trace-logging", "obs-db-tracing"}
+
+
 def scan_file(filepath, severity_overrides=None):
     errors = []
     if filepath.endswith(".py"):
@@ -103,6 +107,12 @@ def scan_file(filepath, severity_overrides=None):
     # Annotate every finding with its check-id, severity, and control IDs
     for err in errors:
         controls.annotate(err, severity_overrides)
+        # Pulsar rollout: checks that never saw Pulsar code before start as
+        # warnings there. A repo's compliance.config.json override still wins.
+        if (err["severity"] == "error" and err["check"] in PULSAR_WARN_FIRST
+                and "/pulsar/" in "/" + filepath.replace("\\", "/").lower()
+                and not (severity_overrides and err["check"] in severity_overrides)):
+            err["severity"] = "warning"
 
     # Apply the unified suppression syntax (# compliance-ignore[-file]: <check-id>)
     # and drop checks configured "off".

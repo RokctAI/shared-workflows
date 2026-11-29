@@ -972,6 +972,19 @@ class TestPulsarCompliance(unittest.TestCase):
                'def q():\n    return fx.get_all("User")\n')
         self.assertIn("obs-db-tracing", self._checks("app/pulsar/lib/q.py", src))
 
+    def test_new_pulsar_findings_start_as_warnings(self):
+        src = 'def get_thing(x):\n    return {}\n'
+        full = _write(self.root, "app/pulsar/cmds.py", src)
+        sev = {e["check"]: e["severity"] for e in scan_file(full)}
+        self.assertEqual("warning", sev["api-type-safety"])
+        self.assertEqual("warning", sev["obs-trace-logging"])
+
+    def test_pulsar_override_to_error_wins(self):
+        src = 'def get_thing(x):\n    return {}\n'
+        full = _write(self.root, "app/pulsar/cmds.py", src)
+        sev = {e["check"]: e["severity"] for e in scan_file(full, {"api-type-safety": "error"})}
+        self.assertEqual("error", sev["api-type-safety"])
+
     def test_doctype_specs_without_seed_is_flagged(self):
         errs = check_database_migrations(["app/pulsar/doctype_specs.json"])
         self.assertTrue(errs)
