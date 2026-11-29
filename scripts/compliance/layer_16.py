@@ -37,7 +37,8 @@ def check_layer16_tenant_isolation(filepath):
                 content = f.read()
             
             # 1. Tenant DB Query Isolation Check
-            if any(q in content for q in ["frappe.db.get_list", "frappe.db.get_all", "frappe.get_all", "frappe.get_list", "frappe.get_doc"]):
+            if any(q in content for q in ["frappe.db.get_list", "frappe.db.get_all", "frappe.get_all", "frappe.get_list", "frappe.get_doc",
+                                    "fx.get_all", "fx.get_list", "fx.get_doc", "fx.db.get_all", "fx.db.get_list"]):
                 if "tenant" not in content.lower() and "session.user" not in content.lower():
                     errors.append({
                         "line": 1,

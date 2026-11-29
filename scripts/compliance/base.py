@@ -48,7 +48,7 @@ def get_known_api_paths(filename):
     return paths
 
 
-def matches_known_api_path(filename):
+def _matches_known_api_path_glob(filename):
     normalized = filename.replace("\\", "/").lower()
     return any(fnmatch.fnmatch(normalized, x) for x in get_known_api_paths(filename))
 
@@ -62,6 +62,41 @@ def is_frappe_whitelisted(node):
         if isinstance(target, ast.Attribute) and target.attr == "whitelist":
             return True
     return False
+
+
+# ── Pulsar gateway handlers ─────────────────────────────────────────────────
+# Pulsar cmds are plain top-level functions in pulsar/cmds*.py (no decorator);
+# the gateway serves them by `cmd` manifest key. DOC_EVENTS hooks live in
+# pulsar/cmds.py and scheduled jobs in pulsar/jobs_ported.py.
+
+_PULSAR_CMD_FILE_RE = re.compile(r"(^|/)pulsar/(cmds[\w]*|jobs_ported)\.py$")
+
+
+def is_pulsar_cmd_file(filename):
+    """True for files whose top-level functions Pulsar serves as gateway cmds or jobs."""
+    return bool(_PULSAR_CMD_FILE_RE.search(filename.replace("\\", "/").lower()))
+
+
+def is_pulsar_handler(node, filename):
+    """True for a public top-level function in a Pulsar cmds/jobs file."""
+    return (
+        is_pulsar_cmd_file(filename)
+        and isinstance(node, ast.FunctionDef)
+        and node.col_offset == 0
+        and not node.name.startswith("_")
+    )
+
+
+def is_api_handler(node, filename):
+    """True if node is a gateway-exposed function: Frappe @whitelist or a Pulsar cmd."""
+    return is_frappe_whitelisted(node) or is_pulsar_handler(node, filename)
+
+
+def matches_known_api_path(filename):
+    # Pulsar cmd files are always on a gateway path.
+    if is_pulsar_cmd_file(filename):
+        return True
+    return _matches_known_api_path_glob(filename)
 
 
 # ── Unified suppression syntax ───────────────────────────────────────────────

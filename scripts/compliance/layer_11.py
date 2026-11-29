@@ -45,6 +45,11 @@ _FRAPPE_CONF_PATTERNS = [
     "frappe.conf[",
     "os.environ",
     "os.getenv",
+    # Pulsar config / env readers
+    "fx.conf",
+    "fx.get_config",
+    "fx.env",
+    "sc.get_config",
 ]
 
 _EXPIRY_PATTERNS = [

@@ -27,12 +27,21 @@ from compliance.base import register_ast_call
 @register_ast_call
 def check_layer3_sql_injection(visitor, node):
     is_db_sql = False
+    is_fx_sql = False
     if isinstance(node.func, ast.Attribute):
+        # Pulsar: fx.db.sql(...) / fx.sql(...)
+        if node.func.attr == "sql":
+            v = node.func.value
+            if isinstance(v, ast.Name) and v.id == "fx":
+                is_fx_sql = True
+            elif isinstance(v, ast.Attribute) and v.attr == "db" and isinstance(v.value, ast.Name) and v.value.id == "fx":
+                is_fx_sql = True
         if node.func.attr == "sql":
             if isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "db":
                 if isinstance(node.func.value.value, ast.Name) and node.func.value.value.id == "frappe":
                     is_db_sql = True
     
+    is_db_sql = is_db_sql or is_fx_sql
     if is_db_sql:
         # Unified syntax: '# compliance-ignore: sql-injection' (handled centrally
         # in scan_file). The legacy docstring keywords below stay honoured for one
@@ -89,6 +98,12 @@ def check_database_migrations(changed_files):
     patch_changed = False
 
     for file in actual_changed:
+        norm = file.replace("\\", "/")
+        # Pulsar: the schema lives in doctype_specs.json; seed data under seed/ is the migration.
+        if norm.endswith("doctype_specs.json"):
+            doctype_changed = True
+        if "/seed/" in "/" + norm or norm.startswith("seed/"):
+            patch_changed = True
         if "doctype" in file and file.endswith(".json"):
             doctype_changed = True
         if "patches" in file or "migrations" in file or "patch" in file.lower():

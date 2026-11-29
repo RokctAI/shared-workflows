@@ -25,14 +25,14 @@ from compliance.base import (
     register_ast_function_def,
     register_ast_call,
     register_file_checker,
-    is_frappe_whitelisted,
+    is_api_handler,
     matches_known_api_path,
     get_known_api_paths,
 )
 
 @register_ast_function_def
 def check_layer12_observability(visitor, node):
-    is_whitelisted = is_frappe_whitelisted(node)
+    is_whitelisted = is_api_handler(node, visitor.filename)
 
     # KNOWN GAP: this path test is self-satisfying and does not validate API
     # conventions — see the full note in layer_2.py. It gates only whether
@@ -89,6 +89,16 @@ def check_layer12_db_tracing(visitor, node):
                 is_frappe_db_call = True
         elif isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "db":
             if isinstance(node.func.value.value, ast.Name) and node.func.value.value.id == "frappe":
+                if node.func.attr in ["get_list", "get_all", "get_value", "set_value", "exists", "count"]:
+                    is_frappe_db_call = True
+
+    # Pulsar: pulsar.sdk_fx_v16 imported as `fx` — fx.get_all/get_doc/..., fx.db.*
+    if isinstance(node.func, ast.Attribute):
+        if isinstance(node.func.value, ast.Name) and node.func.value.id == "fx":
+            if node.func.attr in ["get_doc", "get_all", "get_list", "get_last_doc", "get_value", "set_value"]:
+                is_frappe_db_call = True
+        elif isinstance(node.func.value, ast.Attribute) and node.func.value.attr == "db":
+            if isinstance(node.func.value.value, ast.Name) and node.func.value.value.id == "fx":
                 if node.func.attr in ["get_list", "get_all", "get_value", "set_value", "exists", "count"]:
                     is_frappe_db_call = True
 
