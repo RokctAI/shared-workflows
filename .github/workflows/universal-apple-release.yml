@@ -43,14 +43,17 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          sparse-checkout: .rokct/config
+          sparse-checkout: |
+            .rokct/config
+            pubspec.yaml
+          sparse-checkout-cone-mode: false
       - id: g
         env:
           ENABLED: ${{ vars.APPLE_RELEASE_ENABLED }}
           PLATFORMS: ${{ inputs.platforms }}
         run: |
           off() { echo "$1 Skipping."; echo "ios=false" >> "$GITHUB_OUTPUT"; echo "macos=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          [ -f .rokct/config/app_type ] || off "Not a Flutter app shell (no .rokct/config/app_type)."
+          { [ -f .rokct/config/app_type ] && [ -f pubspec.yaml ]; } || off "Not a Flutter app shell (needs .rokct/config/app_type and pubspec.yaml)."
           APP_TYPE=$(tr -d '\r\n[:space:]' < .rokct/config/app_type)
           [ "$APP_TYPE" != "launcher" ] || off "The launcher has no Apple release."
           [ "$ENABLED" = "true" ] || off "Apple release is switched off (APPLE_RELEASE_ENABLED is not 'true')."
