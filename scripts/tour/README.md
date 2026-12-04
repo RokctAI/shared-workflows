@@ -435,7 +435,10 @@ it is now an accepted no-op, kept so existing callers keep working.
 
 ## App Store screenshots
 
-`app_store_sizes.py --out <output-dir>` re-targets the store stills to App Store Connect's largest
-slots: `appstore/iphone-6.9/` (1320x2868, from `store/`) and `appstore/ipad-13/` (2752x2064
-landscape, from `tablet/store/`). The tour workflow runs it after the tablet leg (best-effort), so
-iOS listings need no Mac or simulator.
+With input `ios-store` (on by default) the tour runs twice more on the emulator with iOS layout:
+the runner reads `debug.tour.platform=ios` and sets `TargetPlatform.iOS` plus an iPhone/iPad safe
+area (`templates/tour-app/guided_tour_test.dart`), at the native App Store sizes (iPhone 6.9"
+1320x2868, iPad 13" 2752x2064 landscape). `ios_chrome.py` draws the iOS status bar and home
+indicator into the safe area. Output: `appstore/iphone-6.9/` and `appstore/ipad-13/`, which the
+Apple release workflow uploads. Apps whose `integration_test/guided_tour_test.dart` predates
+`_applyTourPlatform` must re-copy the template to get iOS layout.
