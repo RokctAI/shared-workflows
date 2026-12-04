@@ -11,7 +11,8 @@ name: Universal Guided Tour
 # the brand-neutral fragments each composed SDK ships in templates/tour/.
 # See scripts/tour/README.md in this repo for the format.
 #
-# Before any of that, and before the APK is even built, the job renders the
+# With input render-strip (OFF by default since 2026-12-04), before the APK
+# is built, the job renders the
 # repo's review strip (a headless widget-test render of the real screens,
 # composed into one self-contained HTML page - scripts/render/README.md) and
 # FAILS the run if it does not render. A compile or layout break is then a
@@ -86,7 +87,9 @@ on:
       render-strip:
         required: false
         type: boolean
-        default: true
+        # Off by default (Ray, 2026-12-04: the tour does not need the render
+        # strip). A caller can still pass true.
+        default: false
         description: >-
           Render the review strip BEFORE the APK build and the emulator legs,
           and fail the run if it does not render. A repo with no
@@ -1836,6 +1839,16 @@ jobs:
             --out "${{ inputs.output-dir }}/tablet" \
             --device tablet \
             --video --codec libx264 --container mp4
+
+      # App Store screenshots (iPhone 6.9" 1320x2868, iPad 13" 2752x2064),
+      # re-targeted from the phone and tablet store stills above, so iOS
+      # listings need no Mac or simulator. Written to <output-dir>/appstore
+      # and committed with the rest. Best-effort: never costs the Play assets.
+      - name: App Store Screenshots (best-effort)
+        if: hashFiles(format('{0}/store/*.png', inputs.output-dir)) != ''
+        continue-on-error: true
+        shell: bash
+        run: python3 .tour-tools/scripts/tour/app_store_sizes.py --out "${{ inputs.output-dir }}"
 
       # Review page built from the tour's own stills (see tour_strip.py): the
       # screen list is the tour's, so removing a step from the tour removes
