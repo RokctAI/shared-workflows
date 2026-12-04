@@ -1,0 +1,253 @@
+name: Universal Apple Release (iPhone + Mac)
+
+# Reusable: build and release a Flutter app shell for iPhone (signed IPA
+# uploaded to TestFlight) and Mac (Developer ID signed, notarised, attached to
+# a GitHub release). Called by apple-release.yml, which The-Rokct-Protocol
+# distributes to every repo (workflows/.rok/apple-release.yml).
+#
+# OFF BY DEFAULT. Skips cleanly unless the CALLING repo
+#   - is a Flutter app shell (.rokct/config/app_type exists),
+#   - is not the launcher (app_type != launcher), and
+#   - has repository variable APPLE_RELEASE_ENABLED == 'true'.
+# While off, only a ~10 s Linux gate job runs: no macOS minutes.
+# Secrets and variables: docs/apple-release.md in this repo.
+# Compose runs on Linux; only the Apple builds use macOS runners.
+
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        type: string
+        default: both
+        description: "both, ios or macos"
+      flutter-version:
+        type: string
+        default: '3.44.9'
+      app-display-name:
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  gate:
+    name: Check switch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ios: ${{ steps.g.outputs.ios }}
+      macos: ${{ steps.g.outputs.macos }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          sparse-checkout: .rokct/config
+      - id: g
+        env:
+          ENABLED: ${{ vars.APPLE_RELEASE_ENABLED }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          off() { echo "$1 Skipping."; echo "ios=false" >> "$GITHUB_OUTPUT"; echo "macos=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ -f .rokct/config/app_type ] || off "Not a Flutter app shell (no .rokct/config/app_type)."
+          APP_TYPE=$(tr -d '\r\n[:space:]' < .rokct/config/app_type)
+          [ "$APP_TYPE" != "launcher" ] || off "The launcher has no Apple release."
+          [ "$ENABLED" = "true" ] || off "Apple release is switched off (APPLE_RELEASE_ENABLED is not 'true')."
+          if [ "$PLATFORMS" = both ] || [ "$PLATFORMS" = ios ]; then echo "ios=true" >> "$GITHUB_OUTPUT"; else echo "ios=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "$PLATFORMS" = both ] || [ "$PLATFORMS" = macos ]; then echo "macos=true" >> "$GITHUB_OUTPUT"; else echo "macos=false" >> "$GITHUB_OUTPUT"; fi
+
+  compose:
+    name: Compose app (Linux)
+    needs: gate
+    if: needs.gate.outputs.ios == 'true' || needs.gate.outputs.macos == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Initiate Protocol
+        run: |
+          if [ -f ".rokct/initiate.py" ]; then python .rokct/initiate.py
+          else
+            curl -sSL https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/profiles/web/initiate.py -o initiate_temp.py
+            python initiate_temp.py; rm initiate_temp.py
+          fi
+      - name: Select composer manifest
+        run: |
+          APP_TYPE=$(tr -d '\r\n[:space:]' < .rokct/config/app_type)
+          curl -fsSL "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/flutter/composer/${APP_TYPE}.json" -o composer.json
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - name: Compose SDK modules
+        env:
+          MONOREPO_PAT: ${{ secrets.MONOREPO_PAT }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if [ ! -f ".rokct/skills/.rok/flutter/scripts/compose.py" ] && [ -f ".rokct/initiate.py" ]; then python .rokct/initiate.py; fi
+          python .rokct/skills/.rok/flutter/scripts/compose.py
+      - name: Add Apple platform folders if compose did not
+        env:
+          ORG: ${{ vars.APPLE_ORG_PREFIX || 'za.co.rokct' }}
+        run: |
+          PLATS=""
+          [ -d ios ] || PLATS="ios"
+          [ -d macos ] || PLATS="${PLATS:+$PLATS,}macos"
+          if [ -n "$PLATS" ]; then
+            flutter create --platforms="$PLATS" --org "$ORG" --project-name "$(grep -E '^name:' pubspec.yaml | awk '{print $2}')" .
+          fi
+      - name: Fetch production.env
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          mkdir -p .env
+          gh api repos/RokctAI/Occultation/contents/.env/production.env -H "Accept: application/vnd.github.v3.raw" > .env/production.env || rm -f .env/production.env
+      - name: Pack composed tree
+        run: tar --exclude=.git --exclude=build --exclude=.dart_tool -czf "$RUNNER_TEMP/composed.tgz" .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: composed-app
+          path: ${{ runner.temp }}/composed.tgz
+          retention-days: 1
+
+  ios:
+    name: iPhone build + TestFlight upload
+    needs: [gate, compose]
+    if: needs.gate.outputs.ios == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_MOBILEPROVISION_BASE64: ${{ secrets.IOS_MOBILEPROVISION_BASE64 }}
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
+        with:
+          name: composed-app
+      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Check secrets
+        run: |
+          for v in IOS_P12_BASE64 IOS_CERTIFICATE_PASSWORD IOS_MOBILEPROVISION_BASE64 ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64 TEAM_ID BUNDLE_ID; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set. See docs/apple-release.md."; exit 1; }
+          done
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - name: Install signing certificate and profile
+        run: |
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPW=$(uuidgen)
+          echo "$IOS_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPW" "$KC"
+          security list-keychains -d user -s "$KC"
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$IOS_MOBILEPROVISION_BASE64" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/app.mobileprovision" | plutil -extract UUID raw -)
+          cp "$RUNNER_TEMP/app.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
+          echo "PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+      - name: Export options
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${PROFILE_UUID}</string></dict>
+          </dict></plist>
+          PLIST
+      - name: Build IPA
+        run: |
+          (cd ios && pod install)
+          ARGS=(--release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" --build-number="${{ github.run_number }}")
+          [ -f .env/production.env ] && ARGS+=(--dart-define-from-file=.env/production.env)
+          flutter build ipa "${ARGS[@]}"
+      - name: Upload to App Store Connect (TestFlight)
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > ~/.appstoreconnect/private_keys/"AuthKey_${ASC_KEY_ID}.p8"
+          IPA=$(find build/ios/ipa -maxdepth 1 -name "*.ipa" | head -n1)
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      - name: Clean up keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+
+  macos:
+    name: Mac build, sign, notarise, release
+    needs: [gate, compose]
+    if: needs.gate.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
+      MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
+        with:
+          name: composed-app
+      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Check secrets
+        run: |
+          for v in MACOS_DEVELOPER_ID_P12_BASE64 MACOS_DEVELOPER_ID_P12_PASSWORD ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64 TEAM_ID; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set. See docs/apple-release.md."; exit 1; }
+          done
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - name: Build Mac app
+        run: |
+          flutter config --enable-macos-desktop
+          ARGS=(--release --build-number="${{ github.run_number }}")
+          [ -f .env/production.env ] && ARGS+=(--dart-define-from-file=.env/production.env)
+          flutter build macos "${ARGS[@]}"
+      - name: Sign with Developer ID
+        run: |
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPW=$(uuidgen)
+          echo "$MACOS_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/devid.p12" -P "$MACOS_DEVELOPER_ID_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KCPW" "$KC"
+          security list-keychains -d user -s "$KC"
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n1)
+          ENT_ARGS=()
+          [ -f macos/Runner/Release.entitlements ] && ENT_ARGS=(--entitlements macos/Runner/Release.entitlements)
+          codesign --force --deep --options runtime --timestamp "${ENT_ARGS[@]}" \
+            --sign "Developer ID Application: ${{ vars.APPLE_DEVELOPER_NAME }} (${TEAM_ID})" "$APP"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+      - name: Notarise and staple
+        run: |
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          ditto -c -k --keepParent "$APP_PATH" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple "$APP_PATH"
+          ZIP_NAME="$(basename "$APP_PATH" .app)-macos.zip"; echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"; ditto -c -k --keepParent "$APP_PATH" "$ZIP_NAME"
+      - name: Attach to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          TAG="macos-v${VERSION}-${{ github.run_number }}"
+          gh release create "$TAG" "$ZIP_NAME" --repo "${{ github.repository }}" --title "${{ inputs.app-display-name || github.event.repository.name }} for Mac ${VERSION}" --notes "Signed and notarised Mac build." || \
+            gh release upload "$TAG" "$ZIP_NAME" --repo "${{ github.repository }}" --clobber
+      - name: Clean up keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
