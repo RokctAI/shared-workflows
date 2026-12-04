@@ -34,6 +34,10 @@ Developer ID certificates and profiles itself. The key needs the **Admin** role 
    where the build appears in TestFlight.
 3. **Mac (macOS runner):** archives, exports with Developer ID, notarises, staples, and attaches
    `<app>-macos.zip` to a GitHub release.
+4. **Screenshots (Linux):** uploads the guided tour's App Store screenshots
+   (`marketing/tour/appstore/`, iPhone 6.9" and iPad 13") to the app's App Store listing with
+   fastlane deliver and the same API key, replacing the old ones. Skips if the tour has not made
+   them yet. It never submits for review. Locale: repo variable `APP_STORE_LOCALE` (default `en-US`).
 
 Each job fails early naming any empty entry.
 

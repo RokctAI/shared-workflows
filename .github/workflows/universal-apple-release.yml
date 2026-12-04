@@ -276,3 +276,71 @@ jobs:
           TAG="macos-v${VERSION}-${{ github.run_number }}"
           gh release create "$TAG" "$ZIP_NAME" --repo "${{ github.repository }}" --title "${{ inputs.app-display-name || github.event.repository.name }} for Mac ${VERSION}" --notes "Signed and notarised Mac build." || \
             gh release upload "$TAG" "$ZIP_NAME" --repo "${{ github.repository }}" --clobber
+
+  # App Store screenshots from the guided tour (marketing/tour/appstore/,
+  # written by shared-workflows scripts/tour/app_store_sizes.py), uploaded to
+  # the app's App Store listing with fastlane deliver and the same API key.
+  # Runs on Linux (no macOS minutes), only when the iPhone leg ran, and skips
+  # cleanly when the tour has not produced App Store screenshots yet.
+  screenshots:
+    name: App Store screenshots
+    needs: [gate, compose, ios]
+    if: needs.gate.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
+        with:
+          name: composed-app
+      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Collect screenshots
+        id: shots
+        env:
+          LOCALE: ${{ vars.APP_STORE_LOCALE || 'en-US' }}
+        run: |
+          SRC=marketing/tour/appstore
+          if ! ls "$SRC"/*/*.png >/dev/null 2>&1; then
+            echo "No App Store screenshots in $SRC yet (run the guided tour). Skipping."
+            echo "have=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p "fastlane-shots/$LOCALE"
+          # deliver picks the device slot from each image's pixel size.
+          for d in "$SRC"/*/; do
+            for f in "$d"*.png; do cp "$f" "fastlane-shots/$LOCALE/$(basename "$d")-$(basename "$f")"; done
+          done
+          ls "fastlane-shots/$LOCALE"
+          echo "have=true" >> "$GITHUB_OUTPUT"
+      - name: Load API key and bundle ID
+        if: steps.shots.outputs.have == 'true'
+        run: |
+          get() { grep -E "^[[:space:]]*$1=" .env/production.env | head -n1 | cut -d= -f2- | tr -d '\r' | xargs; }
+          APP_TYPE=$(tr -d '\r\n[:space:]' < .rokct/config/app_type | tr '[:lower:]' '[:upper:]')
+          KEY_ID=$(get APP_STORE_CONNECT_KEY_ID); ISSUER=$(get APP_STORE_CONNECT_ISSUER_ID)
+          P8=$(get APP_STORE_CONNECT_KEY_P8_BASE64); BUNDLE_ID=$(get "${APP_TYPE}_IOS_PACKAGE_NAME")
+          echo "::add-mask::$P8"
+          python3 - "$KEY_ID" "$ISSUER" "$P8" > "$RUNNER_TEMP/asc_key.json" <<'PY'
+          import base64, json, sys
+          print(json.dumps({"key_id": sys.argv[1], "issuer_id": sys.argv[2],
+                            "key": base64.b64decode(sys.argv[3]).decode(), "in_house": False}))
+          PY
+          echo "BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@v1
+        if: steps.shots.outputs.have == 'true'
+        with:
+          ruby-version: '3.3'
+      - name: Upload with fastlane deliver
+        if: steps.shots.outputs.have == 'true'
+        run: |
+          gem install fastlane --no-document
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/asc_key.json" \
+            --app_identifier "$BUNDLE_ID" \
+            --platform ios \
+            --screenshots_path fastlane-shots \
+            --overwrite_screenshots true \
+            --skip_binary_upload true \
+            --skip_metadata true \
+            --skip_app_version_update false \
+            --submit_for_review false \
+            --run_precheck_before_submit false \
+            --force true
