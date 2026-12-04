@@ -432,3 +432,10 @@ different captions; an all-identical run (the capture regressed to
 placeholder frames) is reported as the extreme case of the same fault.
 `--require-varied` used to opt into failing on the all-identical case only;
 it is now an accepted no-op, kept so existing callers keep working.
+
+## App Store screenshots
+
+`app_store_sizes.py --out <output-dir>` re-targets the store stills to App Store Connect's largest
+slots: `appstore/iphone-6.9/` (1320x2868, from `store/`) and `appstore/ipad-13/` (2752x2064
+landscape, from `tablet/store/`). The tour workflow runs it after the tablet leg (best-effort), so
+iOS listings need no Mac or simulator.
