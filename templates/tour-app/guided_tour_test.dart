@@ -96,6 +96,7 @@ void main() {
 
 Future<void> _runTour(WidgetTester tester) async {
   await _mark('TOUR_ALIVE:test-started');
+  await _applyTourPlatform(tester);
 
   try {
     await tourSetup().timeout(const Duration(minutes: 2));
@@ -194,4 +195,37 @@ Future<void> _hold(int ms) async {
   while (DateTime.now().isBefore(end)) {
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
+}
+
+/// App Store pass: the workflow's iOS legs set `debug.tour.platform=ios`
+/// (and `debug.tour.device=phone|tablet`) on the emulator before the run.
+/// The app then lays out with iOS platform behaviour (Cupertino scrolling,
+/// back gestures, adaptive widgets, San Francisco-style fallback fonts) and
+/// with an iPhone/iPad safe area, which the host fills with an iOS status
+/// bar and home indicator afterwards (scripts/tour/ios_chrome.py). Works
+/// because the tour APK is a debug build; any other value leaves Android
+/// as it was.
+Future<void> _applyTourPlatform(WidgetTester tester) async {
+  String prop(String name) {
+    try {
+      return (Process.runSync('/system/bin/getprop', <String>[name]).stdout
+              as String)
+          .trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  if (prop('debug.tour.platform') != 'ios') return;
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  final double dpr = tester.view.devicePixelRatio;
+  final bool tablet = prop('debug.tour.device') == 'tablet';
+  // iPhone 16 Pro Max: 62pt status bar, 34pt home indicator.
+  // iPad Pro 13": 24pt status bar, 20pt home indicator.
+  tester.view.padding = FakeViewPadding(
+    top: (tablet ? 24 : 62) * dpr,
+    bottom: (tablet ? 20 : 34) * dpr,
+  );
+  tester.view.viewPadding = tester.view.padding;
+  await _mark('TOUR_ALIVE:platform-ios-${tablet ? 'tablet' : 'phone'}');
 }

@@ -84,6 +84,11 @@ on:
         type: boolean
         default: true
         description: "Also rerun the tour on a 10-inch tablet emulator leg and publish tablet assets to <output-dir>/tablet"
+      ios-store:
+        required: false
+        type: boolean
+        default: true
+        description: "Also run the tour with iOS layout at iPhone 6.9in and iPad 13in sizes and publish App Store screenshots to <output-dir>/appstore"
       render-strip:
         required: false
         type: boolean
@@ -694,6 +699,12 @@ jobs:
             adb shell wm density "$WM_DENSITY" || true
           else
             echo "[tour] display override skipped (AVD boots at its native geometry)"
+          fi
+          # App Store legs: tell the tour runner to lay out as iOS
+          # (templates/tour-app/guided_tour_test.dart _applyTourPlatform).
+          if [ -n "${TOUR_PLATFORM:-}" ]; then
+            adb shell setprop debug.tour.platform "$TOUR_PLATFORM" || true
+            adb shell setprop debug.tour.device "${TOUR_DEVICE:-phone}" || true
           fi
           # Forcing `wm size`/`wm density` re-enters immersive mode, and the
           # first time an app goes full screen Android throws up its own
@@ -1840,15 +1851,111 @@ jobs:
             --device tablet \
             --video --codec libx264 --container mp4
 
-      # App Store screenshots (iPhone 6.9" 1320x2868, iPad 13" 2752x2064),
-      # re-targeted from the phone and tablet store stills above, so iOS
-      # listings need no Mac or simulator. Written to <output-dir>/appstore
-      # and committed with the rest. Best-effort: never costs the Play assets.
-      - name: App Store Screenshots (best-effort)
-        if: hashFiles(format('{0}/store/*.png', inputs.output-dir)) != ''
+      # APP STORE LEGS (input `ios-store`, on by default): the same tour run
+      # twice more with iOS layout (TargetPlatform.iOS and an iPhone/iPad safe
+      # area, set by the runner from debug.tour.platform) at the native App
+      # Store sizes: iPhone 6.9" 1320x2868 (440pt at 3x) and iPad 13"
+      # 2752x2064 landscape (1376pt at 2x). scripts/tour/ios_chrome.py then
+      # draws the iOS status bar and home indicator into the safe area. No
+      # Android UI shows: the tour is immersive. Best-effort: never costs the
+      # Play assets. Output: <output-dir>/appstore/{iphone-6.9,ipad-13}/.
+      - name: Reset Emulator State Before iPhone Leg
+        if: inputs.ios-store == true
+        run: |
+          adb emu kill || true
+          pkill -f "qemu-system" || true
+          adb kill-server || true
+          if [ -x android/gradlew ]; then (cd android && ./gradlew --stop) || true; fi
+          pkill -f 'GradleDaemon|KotlinCompileDaemon' || true
+          sleep 10
+
+      - name: Run Emulator and Tour (iPhone, iOS layout)
+        id: tour-iphone
+        if: inputs.ios-store == true
         continue-on-error: true
-        shell: bash
-        run: python3 .tour-tools/scripts/tour/app_store_sizes.py --out "${{ inputs.output-dir }}"
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          EXPECTED_SHOTS: ${{ steps.merge.outputs.expected_screenshots }}
+          TOUR_OUT: tour_screenshots_iphone
+          TOUR_WM_SIZE: 1320x2868
+          TOUR_WM_DENSITY: "480"
+          TOUR_GESTURE_NAV: "1"
+          TOUR_PLATFORM: ios
+          TOUR_DEVICE: phone
+          TOUR_LOGCAT: tour_logcat_iphone.txt
+          TOUR_TEST_LOG: tour_test_output_iphone.log
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          avd-name: tour_iphone_api34
+          cores: 3
+          ram-size: 3072M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash ./run_tour.sh
+
+      - name: App Store Screenshots (iPhone)
+        if: inputs.ios-store == true && steps.tour-iphone.outcome == 'success'
+        continue-on-error: true
+        run: |
+          if ! grep -q "TOUR_ALIVE:platform-ios" tour_test_output_iphone.log 2>/dev/null; then
+            echo "::warning::The tour runner did not switch to iOS layout (integration_test/guided_tour_test.dart predates _applyTourPlatform; re-copy templates/tour-app). No App Store screenshots published."
+            exit 0
+          fi
+          sudo apt-get install -y -q fonts-dejavu-core >/dev/null 2>&1 || true
+          python3 .tour-tools/scripts/tour/ios_chrome.py --shots tour_screenshots_iphone --out "${{ inputs.output-dir }}/appstore/iphone-6.9" --device phone
+
+      - name: Reset Emulator State Before iPad Leg
+        if: inputs.ios-store == true
+        run: |
+          adb emu kill || true
+          pkill -f "qemu-system" || true
+          adb kill-server || true
+          if [ -x android/gradlew ]; then (cd android && ./gradlew --stop) || true; fi
+          pkill -f 'GradleDaemon|KotlinCompileDaemon' || true
+          sleep 10
+
+      - name: Run Emulator and Tour (iPad, iOS layout)
+        id: tour-ipad
+        if: inputs.ios-store == true
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          EXPECTED_SHOTS: ${{ steps.merge.outputs.expected_screenshots }}
+          TOUR_OUT: tour_screenshots_ipad
+          TOUR_WM_SIZE: 2752x2064
+          TOUR_WM_DENSITY: "320"
+          TOUR_GESTURE_NAV: "1"
+          TOUR_PLATFORM: ios
+          TOUR_DEVICE: tablet
+          TOUR_LOGCAT: tour_logcat_ipad.txt
+          TOUR_TEST_LOG: tour_test_output_ipad.log
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          avd-name: tour_tablet_api34
+          cores: 3
+          ram-size: 3072M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash ./run_tour.sh
+
+      - name: App Store Screenshots (iPad)
+        if: inputs.ios-store == true && steps.tour-ipad.outcome == 'success'
+        continue-on-error: true
+        run: |
+          if ! grep -q "TOUR_ALIVE:platform-ios" tour_test_output_ipad.log 2>/dev/null; then
+            echo "::warning::The tour runner did not switch to iOS layout (integration_test/guided_tour_test.dart predates _applyTourPlatform; re-copy templates/tour-app). No App Store screenshots published."
+            exit 0
+          fi
+          sudo apt-get install -y -q fonts-dejavu-core >/dev/null 2>&1 || true
+          python3 .tour-tools/scripts/tour/ios_chrome.py --shots tour_screenshots_ipad --out "${{ inputs.output-dir }}/appstore/ipad-13" --device tablet
 
       # Review page built from the tour's own stills (see tour_strip.py): the
       # screen list is the tour's, so removing a step from the tour removes
