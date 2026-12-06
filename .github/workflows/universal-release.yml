@@ -1075,7 +1075,7 @@ jobs:
               exit $jitRc
             }
           }
-          flutter build windows --release --build-name="$env:BUILD_NAME" --build-number="$env:BUILD_NUMBER"
+          flutter build windows --release --build-name="$env:BUILD_NAME" --build-number="$env:BUILD_NUMBER" --dart-define=RELEASES_REPO="$env:GITHUB_REPOSITORY"
 
           # Bundle the complete MSVC runtime family from the redist's *.CRT
           # dir into the payload: on machines without the VC++ redistributable
@@ -2511,9 +2511,9 @@ jobs:
               fi
             fi
             if [ -f .env/production.env ]; then
-              flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --dart-define-from-file=.env/production.env
+              flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --dart-define=RELEASES_REPO="$GITHUB_REPOSITORY" --dart-define-from-file=.env/production.env
             else
-              flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+              flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --dart-define=RELEASES_REPO="$GITHUB_REPOSITORY"
             fi
 
             APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
@@ -2697,6 +2697,10 @@ jobs:
         id: build_aab
         run: |
             echo "Building Android AppBundle..."
+            # The AppBundle goes to Play, which updates the app itself and does not
+            # allow installing APKs: drop base_sdk's in-app installer permission
+            # (NewVersionSheet only uses it in GitHub APK installs).
+            sed -i '/REQUEST_INSTALL_PACKAGES/d' android/app/src/main/AndroidManifest.xml
             if [ -f .env/production.env ]; then
               flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --dart-define-from-file=.env/production.env
             else
