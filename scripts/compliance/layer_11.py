@@ -128,7 +128,8 @@ def check_layer11_python_token_hygiene(filepath):
             call_str = node.func.id.lower()
 
         if any(k in call_str for k in ["generate_token", "create_token", "set_cookie",
-                                        "issue_token", "generate_key", "make_token"]):
+                                        "issue_token", "generate_key", "make_token"]) \
+                and "keypair" not in call_str:  # a signing keypair is not an issued token
             # Check if any expiry kwarg is present
             has_expiry = any(
                 (isinstance(kw.arg, str) and any(e in kw.arg.lower() for e in _EXPIRY_PATTERNS))
@@ -150,7 +151,53 @@ def check_layer11_python_token_hygiene(filepath):
                         ),
                     })
 
+    # 3. Pulsar: token rows written by hand. Core's SessionTokens (pulsar/auth_sessions.py) is the only
+    #    place that issues "User Session" / "Auth Handoff" rows, and it always sets token_expiry,
+    #    refresh_expiry or expires. An SDK that inserts those rows itself must set them too.
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else (
+            node.func.id if isinstance(node.func, ast.Name) else "")
+        if name not in _PULSAR_ROW_WRITERS:
+            continue
+        doctype = _pulsar_token_doctype(node)
+        if not doctype:
+            continue
+        start = max(0, node.lineno - 1)
+        end = min(len(lines), getattr(node, "end_lineno", node.lineno) or node.lineno)
+        window = " ".join(lines[start:end]).lower()
+        if not any(e in window for e in _PULSAR_ROW_EXPIRY_FIELDS):
+            errors.append({
+                "line": node.lineno,
+                "type": "Layer 11 (Auth - Missing Token Expiry)",
+                "message": (
+                    f"'{doctype}' row written in '{os.path.basename(filepath)}' via '{name}()' "
+                    f"with no expiry field. Issue sign-ins through core SessionTokens "
+                    f"(sessions.create / mint), or set token_expiry/refresh_expiry/expires."
+                ),
+                "pulsar_new": True,
+            })
+
     return errors
+
+
+_PULSAR_TOKEN_DOCTYPES = {"User Session", "Auth Handoff"}
+_PULSAR_ROW_WRITERS = {"insert", "insert_row", "new_doc", "get_doc", "set_row", "put_row", "upsert"}
+_PULSAR_ROW_EXPIRY_FIELDS = ["token_expiry", "refresh_expiry", "expires"]
+
+
+def _pulsar_token_doctype(call):
+    """The token doctype a row-writing call targets: a literal first arg, or a dict arg with doctype."""
+    for arg in call.args:
+        if isinstance(arg, ast.Constant) and arg.value in _PULSAR_TOKEN_DOCTYPES:
+            return arg.value
+        if isinstance(arg, ast.Dict):
+            for k, v in zip(arg.keys, arg.values):
+                if (isinstance(k, ast.Constant) and k.value == "doctype"
+                        and isinstance(v, ast.Constant) and v.value in _PULSAR_TOKEN_DOCTYPES):
+                    return v.value
+    return None
 
 
 # ── Next.js / TypeScript ─────────────────────────────────────────────────────
