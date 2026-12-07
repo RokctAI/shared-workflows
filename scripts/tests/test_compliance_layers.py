@@ -979,6 +979,29 @@ class TestPulsarCompliance(unittest.TestCase):
         self.assertEqual("warning", sev["api-type-safety"])
         self.assertEqual("warning", sev["obs-trace-logging"])
 
+    def test_user_session_row_without_expiry_is_flagged(self):
+        src = ('from pulsar import sdk_fx_v16 as fx\n'
+               'def sign_in(user):\n'
+               '    fx.insert("User Session", {"user": user, "api_key": "k"})\n')
+        self.assertIn("auth-token-expiry", self._checks("app/pulsar/lib/login.py", src))
+
+    def test_auth_handoff_doc_dict_without_expiry_is_flagged(self):
+        src = ('from pulsar import sdk_fx_v16 as fx\n'
+               'def mint(user):\n'
+               '    fx.get_doc({"doctype": "Auth Handoff", "user": user}).insert()\n')
+        self.assertIn("auth-token-expiry", self._checks("app/pulsar/lib/login.py", src))
+
+    def test_user_session_row_with_expiry_passes(self):
+        src = ('def sign_in(store, user, now):\n'
+               '    store.insert("User Session", {"user": user,\n'
+               '                 "token_expiry": now + 60, "refresh_expiry": now + 600})\n')
+        self.assertNotIn("auth-token-expiry", self._checks("app/pulsar/lib/login.py", src))
+
+    def test_core_sessions_create_is_not_flagged(self):
+        src = ('def login(auth, user):\n'
+               '    return auth.sessions.create(user, origin="Login")\n')
+        self.assertNotIn("auth-token-expiry", self._checks("app/pulsar/lib/login.py", src))
+
     def test_whitelisted_function_under_pulsar_stays_error(self):
         src = ('import frappe\n@frappe.whitelist()\ndef get_thing(x):\n    return {}\n')
         full = _write(self.root, "app/pulsar/cmds.py", src)
