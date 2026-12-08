@@ -9,7 +9,7 @@ const url = `${site.replace(/\/$/, "")}/portfolio/print`;
 const browser = await chromium.launch();
 const page = await browser.newPage();
 let ok = false;
-// The snapshot PR auto-merges and Vercel redeploys; wait up to 40 minutes.
+// The snapshot PR auto-merges and the site redeploys; wait up to 40 minutes.
 for (let i = 0; i < 40 && !ok; i++) {
   try {
     await page.goto(`${url}?v=${Date.now()}`, { waitUntil: "networkidle", timeout: 60000 });
