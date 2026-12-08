@@ -81,7 +81,7 @@ that wants each screen as real shapes and real text as well:
 
 `universal-guided-tour.yml` sees `integration_test/vector_svg.dart` and sets
 `debug.tour.vector=1` on the Android phone leg only. The runner writes each
-screen to the app's cache dir, the workflow pulls them with `run-as`, cuts
+screen to the app's temp dir, the workflow pulls them with `run-as`, cuts
 the embedded fonts down with `scripts/render/svg_fonts.py --icons` and
 commits them as `<output-dir>/svg/<step-with-dashes>.vector.svg` beside the
 picture SVGs. The vector file is the Flutter frame only: the Android status
