@@ -25,6 +25,11 @@ on:
   schedule:
     - cron: '0 14 * * 1'
   workflow_dispatch:
+    inputs:
+      pdf_version:
+        description: 'Print only the PDF for this version (e.g. 2026.50), once the site serves it; no snapshot'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -36,10 +41,11 @@ concurrency:
 env:
   REGISTRY: RokctAI/hosting
   ASSETS_BRANCH: portfolio-assets
-  SITE_URL: ${{ vars.CORTEX_SITE_URL || 'https://hosting-beta-one.vercel.app' }}
+  SITE_URL: ${{ vars.CORTEX_SITE_URL || 'https://cortexagency.co' }}
 
 jobs:
   snapshot:
+    if: inputs.pdf_version == ''
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.snap.outputs.changed }}
@@ -93,7 +99,8 @@ jobs:
 
   pdf:
     needs: snapshot
-    if: needs.snapshot.outputs.changed == 'true'
+    # pdf_version (manual run): reprint one version's PDF without a snapshot.
+    if: always() && (inputs.pdf_version != '' || needs.snapshot.outputs.changed == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,12 +114,12 @@ jobs:
           cd sw/scripts/portfolio && npm init -y >/dev/null && npm i -s playwright@1.48.2 && npx playwright install --with-deps chromium
       - name: Print the A4 page
         env:
-          VERSION: ${{ needs.snapshot.outputs.version }}
+          VERSION: ${{ inputs.pdf_version || needs.snapshot.outputs.version }}
         run: node sw/scripts/portfolio/render_pdf.mjs "$SITE_URL" "$VERSION" "cortex-portfolio-${VERSION}.pdf"
       - name: Publish the PDF
         env:
           TOKEN: ${{ secrets.MONOREPO_PAT }}
-          VERSION: ${{ needs.snapshot.outputs.version }}
+          VERSION: ${{ inputs.pdf_version || needs.snapshot.outputs.version }}
         run: |
           git clone -q --depth 1 --branch "$ASSETS_BRANCH" "https://x-access-token:${TOKEN}@github.com/${REGISTRY}.git" assets
           mkdir -p "assets/${VERSION}" && cp "cortex-portfolio-${VERSION}.pdf" "assets/${VERSION}/"
