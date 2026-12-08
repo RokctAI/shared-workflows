@@ -716,6 +716,18 @@ jobs:
           # it). Marking it pre-confirmed keeps it out of frame entirely.
           adb shell settings put secure immersive_mode_confirmations confirmed || true
 
+          # True vector screens (templates/tour-app/tour_vector.dart): on only
+          # for the Android phone leg of a repo that ships
+          # integration_test/vector_svg.dart. Set to 0 everywhere else so a
+          # reused emulator never carries it into another leg.
+          TOUR_VECTOR_ON=""
+          if [ -f integration_test/vector_svg.dart ] && [ -z "${TOUR_PLATFORM:-}" ] && [ "$OUT" = "tour_screenshots" ]; then
+            TOUR_VECTOR_ON=1
+            adb shell setprop debug.tour.vector 1 || true
+          else
+            adb shell setprop debug.tour.vector 0 || true
+          fi
+
           TOUR_APK="build/app/outputs/flutter-apk/app-debug.apk"
           TOUR_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           # Read by the pre-tour ANR clear right below (which must never
@@ -1018,6 +1030,25 @@ jobs:
             echo "::warning::flutter test hit the 35-minute wall-clock bound and was terminated (exit $TEST_EXIT)."
           fi
           echo "flutter test exit code: $TEST_EXIT"
+
+          # Pull the vector screens the runner wrote into the app's cache dir
+          # (debug APK, so run-as works). Later attempts overwrite earlier
+          # ones per step; nothing here can fail the leg.
+          if [ -n "$TOUR_VECTOR_ON" ] && [ -n "$TOUR_PKG" ]; then
+            mkdir -p tour_vector
+            for VF in $(adb shell run-as "$TOUR_PKG" ls cache/tour_vector 2>/dev/null | tr -d '\r'); do
+              case "$VF" in
+                *.vector.svg)
+                  if adb exec-out run-as "$TOUR_PKG" cat "cache/tour_vector/$VF" > "tour_vector/$VF.part" && [ -s "tour_vector/$VF.part" ]; then
+                    mv "tour_vector/$VF.part" "tour_vector/$VF"
+                  else
+                    rm -f "tour_vector/$VF.part"
+                  fi
+                  ;;
+              esac
+            done
+            echo "[tour-vector] pulled $(ls tour_vector/*.vector.svg 2>/dev/null | wc -l) vector screen(s) from $TOUR_PKG"
+          fi
 
           # Host-side evidence for a leg whose emulator died under it. On
           # paas_manager runs 33734114092 and 33738362844 the tablet leg's
@@ -1956,6 +1987,24 @@ jobs:
           fi
           sudo apt-get install -y -q fonts-dejavu-core >/dev/null 2>&1 || true
           python3 .tour-tools/scripts/tour/ios_chrome.py --shots tour_screenshots_ipad --out "${{ inputs.output-dir }}/appstore/ipad-13" --device tablet
+
+      # True vector screens pulled from the phone leg (run_tour.sh, see
+      # templates/tour-app/tour_vector.dart): fonts cut to the characters
+      # used, icon fonts as outlines, written beside the picture SVGs as
+      # <step-with-dashes>.vector.svg. Best-effort.
+      - name: Vector Screens (true vector SVG per tour screen)
+        if: inputs.render-svg-dir != '' && hashFiles('tour_vector/*.vector.svg') != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 -m pip install --quiet fonttools brotli 2>/dev/null ||
+            python3 -m pip install --quiet --break-system-packages fonttools brotli
+          DIR="${{ inputs.output-dir }}/${{ inputs.render-svg-dir }}"
+          mkdir -p "$DIR"
+          for f in tour_vector/*.vector.svg; do
+            key=$(basename "$f" .vector.svg)
+            python3 .tour-tools/scripts/render/svg_fonts.py --icons "$f" "$DIR/${key//_/-}.vector.svg"
+          done
 
       # Review page built from the tour's own stills (see tour_strip.py): the
       # screen list is the tour's, so removing a step from the tour removes

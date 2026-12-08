@@ -63,3 +63,26 @@ The workflow's tablet leg (on by default) reruns the same tour on a
 10-inch tablet emulator and commits tablet-geometry outputs to
 `marketing/tour/tablet/` — its `store/` stills fill the Play listing's
 10-inch tablet screenshots slot.
+
+## True vector screens (opt-in)
+
+The tour's stills are photographs of the emulator, so the SVGs made from
+them (`<output-dir>/svg/<step>.clean.svg`) are PNGs inside an SVG. An app
+that wants each screen as real shapes and real text as well:
+
+1. Copy [`tour_vector.dart`](tour_vector.dart) from here and
+   [`vector_svg.dart`](../render-harness/vector_svg.dart) from
+   `templates/render-harness/` into the app's `integration_test/`.
+2. In `integration_test/guided_tour_test.dart`, `import 'tour_vector.dart';`
+   and, inside the screenshot branch, call
+   `await TourVector.record(tester, step.key);` right after
+   `await _hold(3500);` (after the host has taken the still, before
+   `TOUR_STEP_DONE`).
+
+`universal-guided-tour.yml` sees `integration_test/vector_svg.dart` and sets
+`debug.tour.vector=1` on the Android phone leg only. The runner writes each
+screen to the app's cache dir, the workflow pulls them with `run-as`, cuts
+the embedded fonts down with `scripts/render/svg_fonts.py --icons` and
+commits them as `<output-dir>/svg/<step-with-dashes>.vector.svg` beside the
+picture SVGs. The vector file is the Flutter frame only: the Android status
+and navigation bars are system UI and are not in it.
