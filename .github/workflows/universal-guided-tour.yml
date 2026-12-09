@@ -1036,10 +1036,16 @@ jobs:
           # ones per step; nothing here can fail the leg.
           if [ -n "$TOUR_VECTOR_ON" ] && [ -n "$TOUR_PKG" ]; then
             mkdir -p tour_vector
-            for VF in $(adb shell run-as "$TOUR_PKG" ls cache/tour_vector 2>/dev/null | tr -d '\r'); do
-              case "$VF" in
+            # Dart's systemTemp on Android is the engine's temp dir
+            # (code_cache on current Flutter, cache on older), so find the
+            # files under the app's data dir instead of naming one.
+            VLIST=$(adb shell run-as "$TOUR_PKG" find . -path '*tour_vector/*.vector.svg' 2>&1 | tr -d '\r')
+            echo "[tour-vector] on device: $(echo "$VLIST" | head -n 3 | tr '\n' ' ')"
+            for VP in $VLIST; do
+              case "$VP" in
                 *.vector.svg)
-                  if adb exec-out run-as "$TOUR_PKG" cat "cache/tour_vector/$VF" > "tour_vector/$VF.part" && [ -s "tour_vector/$VF.part" ]; then
+                  VF=$(basename "$VP")
+                  if adb exec-out run-as "$TOUR_PKG" cat "$VP" > "tour_vector/$VF.part" && [ -s "tour_vector/$VF.part" ]; then
                     mv "tour_vector/$VF.part" "tour_vector/$VF"
                   else
                     rm -f "tour_vector/$VF.part"
