@@ -82,7 +82,10 @@ class TourVector {
       )..paint(root);
       final String svg = await recorder.finish();
       _outDir.createSync(recursive: true);
-      File('${_outDir.path}/$key.vector.svg').writeAsStringSync(svg);
+      // Written whole, then renamed, so the host never copies half a file.
+      File('${_outDir.path}/$key.vector.svg.tmp')
+        ..writeAsStringSync(svg)
+        ..renameSync('${_outDir.path}/$key.vector.svg');
       debugPrint(
         'TOUR_VECTOR:$key:${recorder.vectorTexts} texts,'
         '${recorder.rasterFallbacks} bitmaps',
