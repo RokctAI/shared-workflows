@@ -1018,6 +1018,35 @@ jobs:
           # Output is tee'd so the capture watcher can read markers from the
           # host-side test console too - Dart prints reach the host, not
           # logcat.
+          # Vector screens (templates/tour-app/tour_vector.dart) are copied
+          # off the device WHILE the tour runs: flutter drive uninstalls the
+          # app when it ends, taking its data dir with it (run 48657998932:
+          # "run-as: unknown package" after the run). The debug APK lets
+          # run-as read the app's temp dir; Dart's systemTemp is not always
+          # cache/, so the files are found by name. Later copies overwrite
+          # earlier ones; nothing here can fail the leg.
+          tour_vector_pull() {
+            local VP VF
+            for VP in $(adb shell run-as "$TOUR_PKG" find . -path '*tour_vector/*.vector.svg' 2>/dev/null | tr -d '\r'); do
+              case "$VP" in
+                *.vector.svg)
+                  VF=$(basename "$VP")
+                  [ -s "tour_vector/$VF" ] && continue
+                  if adb exec-out run-as "$TOUR_PKG" cat "$VP" > "tour_vector/$VF.part" 2>/dev/null && [ -s "tour_vector/$VF.part" ]; then
+                    mv "tour_vector/$VF.part" "tour_vector/$VF"
+                  else
+                    rm -f "tour_vector/$VF.part"
+                  fi
+                  ;;
+              esac
+            done
+          }
+          TOUR_VECTOR_POLL=""
+          if [ -n "$TOUR_VECTOR_ON" ] && [ -n "$TOUR_PKG" ]; then
+            mkdir -p tour_vector
+            ( while true; do sleep 5; tour_vector_pull; done ) &
+            TOUR_VECTOR_POLL=$!
+          fi
           timeout --kill-after=60 2100 \
             flutter drive \
             --driver=test_driver/integration_test.dart \
@@ -1031,28 +1060,11 @@ jobs:
           fi
           echo "flutter test exit code: $TEST_EXIT"
 
-          # Pull the vector screens the runner wrote into the app's cache dir
-          # (debug APK, so run-as works). Later attempts overwrite earlier
-          # ones per step; nothing here can fail the leg.
-          if [ -n "$TOUR_VECTOR_ON" ] && [ -n "$TOUR_PKG" ]; then
-            mkdir -p tour_vector
-            # Dart's systemTemp on Android is the engine's temp dir
-            # (code_cache on current Flutter, cache on older), so find the
-            # files under the app's data dir instead of naming one.
-            VLIST=$(adb shell run-as "$TOUR_PKG" find . -path '*tour_vector/*.vector.svg' 2>&1 | tr -d '\r')
-            echo "[tour-vector] on device: $(echo "$VLIST" | head -n 3 | tr '\n' ' ')"
-            for VP in $VLIST; do
-              case "$VP" in
-                *.vector.svg)
-                  VF=$(basename "$VP")
-                  if adb exec-out run-as "$TOUR_PKG" cat "$VP" > "tour_vector/$VF.part" && [ -s "tour_vector/$VF.part" ]; then
-                    mv "tour_vector/$VF.part" "tour_vector/$VF"
-                  else
-                    rm -f "tour_vector/$VF.part"
-                  fi
-                  ;;
-              esac
-            done
+          # Stop the vector poller and report what it pulled.
+          if [ -n "${TOUR_VECTOR_POLL:-}" ]; then
+            kill "$TOUR_VECTOR_POLL" 2>/dev/null || true
+            wait "$TOUR_VECTOR_POLL" 2>/dev/null || true
+            tour_vector_pull
             echo "[tour-vector] pulled $(ls tour_vector/*.vector.svg 2>/dev/null | wc -l) vector screen(s) from $TOUR_PKG"
           fi
 
