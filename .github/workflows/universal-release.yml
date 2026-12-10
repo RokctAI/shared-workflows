@@ -2110,6 +2110,7 @@ jobs:
           BRAIN_TOKEN: ${{ secrets.BRAIN_TOKEN }}
           GROQ_API: ${{ secrets.GROQ_API }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          CHANGELOG_SOURCES: ${{ inputs.changelog_sources }}
         run: |
            TAG="${{ env.TAG_NAME }}"
            PREV_TAG=$(git tag --sort=-v:refname | grep -v -E -- '-(rc|dev|alpha|beta)' | grep -v "$TAG" | head -n 1 || true)
@@ -2127,7 +2128,7 @@ jobs:
                 # add their user-facing commits since the previous tag, so the
                 # notes and What's New say what changed (Ray 2026-12-09).
                 SINCE=$(git log -1 --format=%cI "$PREV_TAG" 2>/dev/null || true)
-                for SRC in ${{ inputs.changelog_sources }}; do
+                for SRC in $CHANGELOG_SOURCES; do
                   [ -n "$SINCE" ] || break
                   SREPO="${SRC%%:*}"; SPATH="${SRC#*:}"; [ "$SPATH" = "$SRC" ] && SPATH=""
                   EXTRA=$(gh api -X GET "repos/$SREPO/commits" -f since="$SINCE" -f per_page=100 ${SPATH:+-f path="$SPATH"} \
