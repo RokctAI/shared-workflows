@@ -2421,6 +2421,14 @@ jobs:
             WHATSNEW=$( { grep -E '^\* ' changelog.txt 2>/dev/null || true; } | sed -E 's/^\* //; s/ \(\[[^]]*\]\([^)]*\)\)$//' | sed -E 's/^/- /' | head -n 8)
           fi
 
+          # Still nothing (an app shell whose changes all land in its SDKs, so
+          # its own notes say "No user-facing changes"): a plain line, so the
+          # release always carries whatsnew-en-US.txt (Ray 2026-12-09: it
+          # stopped appearing after Sticks v1.2.16).
+          if [ -z "$(printf '%s' "$WHATSNEW" | tr -d '[:space:]')" ]; then
+            WHATSNEW="Improvements and fixes."
+          fi
+
           # Play allows 500 characters of What's New. Cut at a word boundary.
           # Plain bash: the frappe release container (debian:bookworm) has no python3.
           if [ "${#WHATSNEW}" -gt 500 ]; then
