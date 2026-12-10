@@ -34,6 +34,11 @@ on:
         required: false
         type: string
         description: "Endpoint for AI Release Notes"
+      changelog_sources:
+        required: false
+        type: string
+        default: ""
+        description: "Space-separated owner/repo:path entries whose feat/fix commits since the previous tag join this release's notes (an app shell whose changes land in its SDKs)"
       cleanup_rc_releases:
         required: false
         type: boolean
@@ -2118,6 +2123,19 @@ jobs:
             else
                 LOG=$(git log "$PREV_TAG"..HEAD --pretty=format:"* %s ([%h](${{ github.server_url }}/${{ github.repository }}/commit/%H))" -- . ":!.rokct" | sed -E '/^\* (chore|ci|test|docs|style|refactor)/d' | sed -E '/(automated|auto-fix|\[skip ci\])/Id' | sed -E 's/by @mergify //')
                 DIFF_STAT=$(git diff "$PREV_TAG"..HEAD --stat -- . ":!.rokct" 2>/dev/null || echo "No diff stats available")
+                # An app shell's real changes land in the SDKs it composes:
+                # add their user-facing commits since the previous tag, so the
+                # notes and What's New say what changed (Ray 2026-12-09).
+                SINCE=$(git log -1 --format=%cI "$PREV_TAG" 2>/dev/null || true)
+                for SRC in ${{ inputs.changelog_sources }}; do
+                  [ -n "$SINCE" ] || break
+                  SREPO="${SRC%%:*}"; SPATH="${SRC#*:}"; [ "$SPATH" = "$SRC" ] && SPATH=""
+                  EXTRA=$(gh api -X GET "repos/$SREPO/commits" -f since="$SINCE" -f per_page=100 ${SPATH:+-f path="$SPATH"} \
+                    --jq '.[] | "* \(.commit.message | split("\n")[0]) ([\(.sha[0:7])](\(.html_url)))"' 2>/dev/null \
+                    | grep -E '^\* (feat|fix)(\([^)]*\))?!?: ' | sed -E 's/^\* (feat|fix)(\([^)]*\))?!?: /* /' || true)
+                  [ -n "$EXTRA" ] && LOG=$(printf '%s\n%s' "$LOG" "$EXTRA")
+                done
+                LOG=$(printf '%s\n' "$LOG" | sed '/^$/d')
             fi
 
              AI_SUCCESS=false

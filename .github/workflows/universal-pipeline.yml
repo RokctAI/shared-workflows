@@ -101,6 +101,11 @@ on:
         default: '##.##.##'
       brain_endpoint:
         type: string
+      changelog_sources:
+        required: false
+        type: string
+        default: ""
+        description: "Passed to universal-release: owner/repo:path entries whose feat/fix commits join the release notes"
       build_android:
         type: boolean
         default: false
@@ -441,6 +446,7 @@ jobs:
       version_file: ${{ inputs.version_file || 'version.json' }}
       version_format: ${{ inputs.version_format || '##.##.##' }}
       brain_endpoint: ${{ inputs.brain_endpoint }}
+      changelog_sources: ${{ inputs.changelog_sources }}
       build_android: ${{ inputs.build_android }}
       build_hms: ${{ inputs.build_hms }}
       build_windows: ${{ inputs.build_windows }}
