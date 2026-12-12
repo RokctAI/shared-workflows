@@ -185,7 +185,7 @@ def allowed(line, rule):
     return re.search(r"house-rules:\s*allow\s+" + re.escape(rule), line) is not None
 
 
-def check(repo, base, head, pr_body, pr_title) -> Result:
+def check(repo, base, head, pr_body, pr_title, approvals=None) -> Result:
     cfg = load_config(repo)
     off = set(cfg["disable"])
     r = Result()
@@ -250,10 +250,21 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
         check_manifests(repo, head, files, cfg["manifests"], r)
     if on("render-reference") and cfg["ui_paths"] and pr_body is not None:
         ui = [p for s, p, _ in files if s != "D" and match(p, cfg["ui_paths"])]
-        if ui and not re.search(r"render|\.png|no visible change|removal only", pr_body, re.I):
-            r.fail("render-reference", ui[0], f"changes UI ({len(ui)} file(s)) but the PR body has no render.",
-                   "Add the approved light-mode render (link or file name) to the PR body, or write "
-                   "'no visible change' / 'removal only' if nothing new is shown.")
+        exempt = re.search(r"no visible change|removal only", pr_body, re.I)
+        if ui and not exempt:
+            named = {os.path.basename(m) for m in re.findall(r"[\w./-]+\.(?:png|jpe?g|gif|webp|pdf)", pr_body, re.I)}
+            ok = named & set(approvals or {})
+            if not named:
+                r.fail("render-reference", ui[0], f"changes UI ({len(ui)} file(s)) but the PR body names no render.",
+                       "Name Ray's approved light-mode render file in the PR body (e.g. chat-light-render-v2.png), or "
+                       "write 'no visible change' / 'removal only' if nothing new is shown.")
+            elif approvals is None:
+                r.fail("render-reference", ui[0], "could not read the render approvals record, so Ray's yes can't be confirmed.",
+                       "Run with --approvals pointing at RokctAI/agent .rokct/approvals/renders.jsonl.")
+            elif not ok:
+                r.fail("render-reference", ui[0], f"render(s) {', '.join(sorted(named))} have no recorded yes from Ray.",
+                       "Get Ray's yes on the render first. The thread that gets it adds a line to RokctAI/agent "
+                       ".rokct/approvals/renders.jsonl (render, Ray's message id, his words, date).")
     if on("pr-format") and pr_body is not None and cfg["require_pr_body"]:
         if len(pr_body.strip()) < 40:
             r.fail("pr-format", "PR body", "is empty or too short.",
@@ -353,6 +364,22 @@ def check_manifests(repo, head, files, globs, r: Result):
                        f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
 
 
+def load_approvals(path):
+    """Ray's render yeses: {basename: entry}. Only entries with his message id and words count."""
+    if not path or not os.path.exists(path):
+        return None
+    out = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            e = json.loads(line)
+            if e.get("render") and e.get("message_id") and e.get("words"):
+                out[os.path.basename(e["render"])] = e
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=".")
@@ -360,10 +387,11 @@ def main():
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--pr-body-file")
     ap.add_argument("--pr-title")
+    ap.add_argument("--approvals", help="renders.jsonl: one JSON object per Ray-approved render")
     a = ap.parse_args()
     body = open(a.pr_body_file).read() if a.pr_body_file else None
     try:
-        res = check(a.repo, a.base, a.head, body, a.pr_title)
+        res = check(a.repo, a.base, a.head, body, a.pr_title, load_approvals(a.approvals))
     except subprocess.CalledProcessError as e:
         print(f"House rules: could not compare {a.base}...{a.head}: {e.stderr.strip()}\n"
               "    How to fix: fetch more history (e.g. git fetch --depth=200 origin main) and run again.")

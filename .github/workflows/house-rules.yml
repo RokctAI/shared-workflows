@@ -32,12 +32,15 @@ jobs:
       - name: Check the change against house rules
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          APPROVALS_TOKEN: ${{ secrets.MONOREPO_PAT }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          mkdir -p "$RUNNER_TEMP" && curl -fsSL -H "Authorization: token $APPROVALS_TOKEN" -H "Accept: application/vnd.github.raw" \
+            https://api.github.com/repos/RokctAI/agent/contents/.rokct/approvals/renders.jsonl -o "$RUNNER_TEMP/renders.jsonl" || true
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            args=(--pr-body-file "$RUNNER_TEMP/body.md" --pr-title "$PR_TITLE")
+            args=(--approvals "$RUNNER_TEMP/renders.jsonl" --pr-body-file "$RUNNER_TEMP/body.md" --pr-title "$PR_TITLE")
           fi
           python3 .house-rules/scripts/house_rules/check.py --repo . --base "origin/$BASE_REF" --head HEAD "${args[@]}"

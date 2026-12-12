@@ -48,5 +48,6 @@ git init -q "$WORK/r"
 git -C "$WORK/r" remote add origin "https://github.com/$REPO"
 git -C "$WORK/r" fetch -q --depth=200 origin "$BASE" "pull/$PR/head"
 git -C "$WORK/r" checkout -q FETCH_HEAD
-python3 "$HERE/check.py" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
+gh api -H "Accept: application/vnd.github.raw" repos/RokctAI/agent/contents/.rokct/approvals/renders.jsonl > "$WORK/renders.jsonl" 2>/dev/null || rm -f "$WORK/renders.jsonl"
+python3 "$HERE/check.py" --approvals "$WORK/renders.jsonl" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
   --pr-body-file "$WORK/body.md" --pr-title "$TITLE"
