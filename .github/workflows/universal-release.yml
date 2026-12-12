@@ -1021,6 +1021,32 @@ jobs:
           "BUILD_NAME=$buildName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BUILD_NUMBER=$buildNumber" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Fetch Production Environment for Windows
+        if: github.ref_name != 'develop'
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+        shell: bash
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "No MONOREPO_PAT: building without production defines."; exit 0; fi
+          mkdir -p .env
+          gh api "repos/RokctAI/Occultation/contents/.env/production.env" -H "Accept: application/vnd.github.v3.raw" > ".env/production.env"
+          if grep -q "##########END_FLUTTER##########" ".env/production.env"; then
+            sed -i '1,/##########END_FLUTTER##########/!d' ".env/production.env"
+          fi
+          sed -i 's/\r$//' ".env/production.env"
+          sed -i '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ".env/production.env"
+          # Only the keys the app's Dart code reads (String/bool/int
+          # .fromEnvironment('KEY')) go to the Windows build. The whole
+          # production.env pushed the flutter_assemble command line past
+          # cmd.exe's limit (MSB8066), and the release build then shipped
+          # with none of them (empty STICKS_BASE_URL on Windows).
+          if [ -f .env/production.env ]; then
+            grep -rhoE "fromEnvironment\(\s*'[A-Za-z0-9_]+'" --include='*.dart' lib .rokct/cache 2>/dev/null \
+              | sed -E "s/.*'([A-Za-z0-9_]+)'/\1/" | sort -u > .env/keys.txt || true
+            awk -F= 'NR==FNR{k[$1]=1;next} ($1 in k)' .env/keys.txt .env/production.env > .env/windows.env
+            echo "Windows defines: $(wc -l < .env/windows.env) of $(wc -l < .env/production.env) keys ($(wc -c < .env/windows.env) bytes)"
+          fi
+
       - name: Build Windows
         shell: pwsh
         env:
@@ -1080,7 +1106,9 @@ jobs:
               exit $jitRc
             }
           }
-          flutter build windows --release --build-name="$env:BUILD_NAME" --build-number="$env:BUILD_NUMBER" --dart-define=RELEASES_REPO="$env:GITHUB_REPOSITORY"
+          $defines = @()
+          if (Test-Path ".env/windows.env") { $defines = @("--dart-define-from-file=.env/windows.env") }
+          flutter build windows --release --build-name="$env:BUILD_NAME" --build-number="$env:BUILD_NUMBER" --dart-define=RELEASES_REPO="$env:GITHUB_REPOSITORY" @defines
 
           # Bundle the complete MSVC runtime family from the redist's *.CRT
           # dir into the payload: on machines without the VC++ redistributable
