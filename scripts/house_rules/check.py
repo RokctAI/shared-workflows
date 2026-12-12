@@ -46,6 +46,8 @@ DEFAULTS = {
     "manifests": [],
     # Rule: PR body format.
     "require_pr_body": True,
+    # Conventional PR title (feat:, fix(scope): ...), for repos whose semantic check needs it.
+    "conventional_title": False,
     "exclude_paths": [".rokct/**", "**/CHANGELOG.md", "**/RULES.md", "**/house_rules/**",
                       "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "**/decision_log.md"],
 }
@@ -150,6 +152,12 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
     off = set(cfg["disable"])
     r = Result()
     files = changed_files(repo, base, head)
+    # Secrets the repo's workflows already use on the base branch are known; only brand-new ones fail.
+    try:
+        wf = git(repo, "grep", "-h", "-o", r"secrets\.[A-Za-z0-9_]*", base, "--", ".github/workflows")
+        cfg["allowed_secrets"] = list(cfg["allowed_secrets"]) + [l.split(".", 1)[1] for l in wf.splitlines()]
+    except subprocess.CalledProcessError:
+        pass
     on = lambda rule: rule not in off  # noqa: E731
 
     for status, path, old in files:
@@ -214,6 +222,10 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
         if pr_title is not None and re.match(r"^(update|fix|changes?|wip)\b\s*\S*$", pr_title.strip(), re.I):
             r.fail("pr-format", "PR title", f"'{pr_title}' does not say what changed.",
                    "Use a sentence that says what the change does.")
+        if pr_title is not None and cfg["conventional_title"] and not re.match(
+                r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: \S", pr_title):
+            r.fail("pr-format", "PR title", f"'{pr_title}' is not a conventional title.",
+                   "Start it with a type, e.g. 'feat(scope): what it does' or 'fix: what it fixes'.")
     return r
 
 

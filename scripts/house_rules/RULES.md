@@ -21,7 +21,7 @@ Where it runs:
 | `new-secret` | A workflow using a secret not in `allowed_secrets` (default MONOREPO_PAT, GITHUB_TOKEN). Use MONOREPO_PAT for GitHub. | Ray 2026-12-07 |
 | `icons-in-shell` | (repos with `"app_shell": true`) app icon files added to the shell. Icons live in the home SDK's `templates/branding/`. | Ray 2026-12-04 |
 | `render-reference` | A PR touching `ui_paths` whose body has no render (link/png name, or "no visible change"/"removal only"). | Ray: UI needs a light-mode render |
-| `pr-format` | Empty/too-short PR body, or a title like "Update". | |
+| `pr-format` | Empty/too-short PR body, a title like "Update", or (with `"conventional_title": true`) a title without a `feat:`/`fix(scope):` type. | |
 
 ## Per-repo settings: `.rokct/house-rules.json`
 
@@ -47,3 +47,10 @@ say why in the PR. Never excuse `frozen-frappe`.
 ## Adding a rule
 
 Add it to `check.py`, a test to `test_check.py`, and a row here, citing Ray's ruling.
+
+## Auto-merge repos
+
+`universal-merge.yml` (the auto-merge bot) runs the same check before arming auto-merge, on the PR
+event and in its hourly sweep, and disarms auto-merge when a later push breaks a rule. So repos
+whose PRs merge on green (PlatformStack, The-Rokct-Protocol, opportunities, RokctAI_frontend,
+sticks) never auto-merge a PR that breaks house rules, even before the check is a required one.
