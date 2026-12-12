@@ -1,0 +1,47 @@
+name: house-rules
+
+# Reusable gate: rejects a PR that breaks ROKCT's standing rules (scripts/house_rules/RULES.md).
+# Call it from a repo's workflow:
+#   jobs:
+#     house-rules:
+#       uses: RokctAI/shared-workflows/.github/workflows/house-rules.yml@main
+# Private repos have no Actions minutes until January: the verifier runs
+# scripts/house_rules/verify_pr.sh before every merge there instead (same script, same result).
+
+on:
+  workflow_call:
+    secrets:
+      MONOREPO_PAT:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: House rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: RokctAI/shared-workflows
+          path: .house-rules
+          persist-credentials: false
+      - name: Check the change against house rules
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT || secrets.GITHUB_TOKEN }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          args=()
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            args=(--pr-body-file "$RUNNER_TEMP/body.md" --pr-title "$PR_TITLE")
+          fi
+          python3 .house-rules/scripts/house_rules/check.py --repo . --base "origin/$BASE_REF" --head HEAD "${args[@]}"

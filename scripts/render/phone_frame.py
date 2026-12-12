@@ -26,6 +26,7 @@ tablet frame drawn in code. Never hand-draw the screen itself.
 """
 import argparse
 from PIL import Image, ImageDraw, ImageFilter
+from PIL.PngImagePlugin import PngInfo
 
 DEVICES = {  # bezel px, outer corner radius, screen corner radius (at screen width 1170)
     "phone": dict(bezel=34, r_out=170, r_in=140, island=True),
@@ -95,5 +96,8 @@ if __name__ == "__main__":
         img = tag(img)
     if a.scale != 1.0:
         img = img.resize((int(img.width * a.scale), int(img.height * a.scale)), Image.LANCZOS)
-    img.save(a.out)
+    # Stamp: the house rules gate accepts a UI render only if it carries this (made by the render tool).
+    meta = PngInfo()
+    meta.add_text("rokct-render", "shared-workflows/scripts/render")
+    img.save(a.out, pnginfo=meta) if str(a.out).lower().endswith(".png") else img.save(a.out)
     print(a.out, img.size)

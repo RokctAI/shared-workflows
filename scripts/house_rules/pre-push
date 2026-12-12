@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 ROKCT INTELLIGENCE (PTY) LTD
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+# Structured failure record for consumer build / verify / emulator jobs.
+#
+#   write   collects what the run knows into failure-record.json
+#   render  turns a record (plus optional overlay fields) into Markdown for
+#           failure PRs, the central build-failure issue and the SDK poller
+#
+# The record is additive: unknown fields stay null. Nothing here may ever
+# fail the calling step - every error is swallowed and the script exits 0.
+#
+# Usage:
+#   python3 failure_record.py write --out failure-record.json --stage build \
+#       [--log build_log.txt] [--class build] [--screenshot-artifact NAME]
+#   python3 failure_record.py render failure-record.json [--overlay JSON] \
+#       [--out file.md]
+# Optional local hook: cp pre-push .git/hooks/pre-push (needs a shared-workflows checkout beside this repo,
+# or set HOUSE_RULES=/path/to/check.py). Checks the branch against origin/main before it is pushed.
+CHECK="${HOUSE_RULES:-$(git rev-parse --show-toplevel)/../shared-workflows/scripts/house_rules/check.py}"
+[ -f "$CHECK" ] || {
+  echo "house rules: $CHECK not found, skipping"; exit 0
+}
+git fetch -q origin main 2>/dev/null || true
+python3 "$CHECK" --repo . --base origin/main --head HEAD

@@ -1,0 +1,58 @@
+# ROKCT house rules
+
+Every PR, whoever opened it (a thread, Claude Duet, the Aider CI fixer, a Stick builder, a person),
+is checked against these rules. A broken rule rejects the PR with a how-to-fix line. Only the
+lines a PR adds are checked, so old code never blocks a new PR.
+
+Where it runs:
+- **Public repos:** CI job "House rules" (reusable workflow `house-rules.yml`).
+- **Private repos** (no Actions minutes until January): the verifier runs
+  `bash scripts/house_rules/verify_pr.sh OWNER/REPO PR` before every merge and does not merge on a failure.
+- **Locally (optional):** `scripts/house_rules/pre-push` as a git pre-push hook.
+
+| Rule id | What it rejects | Source |
+|---|---|---|
+| `frozen-frappe` | Any change under a `frappe/` path. Change the SDK's `pulsar/` instead. Paths only named after Frappe (e.g. a skill about it) go in `frozen_allow`. | Ray 2026-12-06 |
+| `no-aliases` | Comments that keep an old name: "backward compat", "deprecated alias", "kept for compat", old-name shims. Rename every caller and delete the old name. | Ray 2026-12-07 |
+| `rakazo-patches` | (sticks-server) a patch not in `series`, a `series` line with no file, duplicate numbers, a name not `NNNN-name.patch`, no format-patch header, a Subject not starting `Sticks:` (Apache-2.0 change notice) unless it has `Upstream: elie222/rakazo#N`, edits to upstream LICENSE/NOTICE, a new patch missing from `patches/CHANGES.md`. CI's Engine job proves the set still applies; the weekly sync flags patches upstream already has. | NOTICE, patches/README.md |
+| `template-manifest` | A new file under an SDK `templates/` folder with no `installs` entry whose `from` covers it. | sticks-web break, agent #1034/#1044 |
+| `branding` | In product copy (arb, html, l10n/i18n, content, marketing, mdx, branding): "by ROKCT"/"made by ROKCT", "Sticks OS", calling a Stick a "bot", naming the engine (Rakazo, Hermes). | Ray 2026-12-04 |
+| `no-spinners` | New loading spinners (CircularProgressIndicator, LinearProgressIndicator, CupertinoActivityIndicator, SpinKit*, `animate-spin`, Loader) in app or web UI. Use the shared shimmer (`AppShimmer`, core `base/dart/.../components/helper/shimmer.dart`). Only added lines. | Ray: shimmers, never loading spinners |
+| `secrets` | Real-looking keys/tokens/private keys in code. | |
+| `new-secret` | A workflow using a secret not in `allowed_secrets` (default MONOREPO_PAT, GITHUB_TOKEN). Use MONOREPO_PAT for GitHub. | Ray 2026-12-07 |
+| `icons-in-shell` | (repos with `"app_shell": true`) app icon files added to the shell. Icons live in the home SDK's `templates/branding/`. | Ray 2026-12-04 |
+| `render-reference` | A PR touching `ui_paths` must carry real proof of the changed UI: an image file added in the PR or linked in its body (not just a mention). `render` paths (Flutter app UI) need a PNG made by the render tool (`scripts/render`, `render.py frame`, which stamps it); `screenshot` paths (sites, Frappe-style/Pulsar web pages) need a screenshot of the built page. Exempt: "removal only" / "no visible change" in the body. | Ray 2026-12-12 |
+| `pr-format` | Empty/too-short PR body, a title like "Update", or (with `"conventional_title": true`) a title without a `feat:`/`fix(scope):` type. | |
+
+## Per-repo settings: `.rokct/house-rules.json`
+
+```json
+{
+  "patch_dir": "patches",
+  "manifests": ["*/nextjs/manifest.json"],
+  "ui_paths": {"lib/**/*.dart": "render", "web/**/*.tsx": "screenshot"},
+  "ui_proof": "screenshot",
+  "app_shell": true,
+  "copy_paths_extra": ["site/**"],
+  "allowed_secrets_extra": ["PLAY_SERVICE_ACCOUNT"],
+  "disable": ["pr-format"]
+}
+```
+
+Any list key ending in `_extra` adds to the default list instead of replacing it.
+
+## Excusing one line
+
+Put `house-rules: allow <rule-id>` on that line (e.g. a test that must contain a fake key), and
+say why in the PR. Never excuse `frozen-frappe`.
+
+## Adding a rule
+
+Add it to `check.py`, a test to `test_check.py`, and a row here, citing Ray's ruling.
+
+## Auto-merge repos
+
+`universal-merge.yml` (the auto-merge bot) runs the same check before arming auto-merge, on the PR
+event and in its hourly sweep, and disarms auto-merge when a later push breaks a rule. So repos
+whose PRs merge on green (PlatformStack, The-Rokct-Protocol, opportunities, RokctAI_frontend,
+sticks) never auto-merge a PR that breaks house rules, even before the check is a required one.

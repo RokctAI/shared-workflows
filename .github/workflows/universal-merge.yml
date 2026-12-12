@@ -84,6 +84,33 @@ jobs:
           fi
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: RokctAI/shared-workflows
+          path: .house-rules
+          persist-credentials: false
+      # House rules (Ray 2026-12-12): a PR that breaks our standing rules is never auto-merged,
+      # whoever opened it. scripts/house_rules/RULES.md lists the rules and fixes.
+      - name: House Rules
+        id: house
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          if python3 .house-rules/scripts/house_rules/check.py --repo . --base "origin/$BASE_REF" --head HEAD \
+               --pr-body-file "$RUNNER_TEMP/body.md" --pr-title "$PR_TITLE"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            gh pr merge --disable-auto "${{ github.event.pull_request.number }}" 2>/dev/null || true
+            echo "::error title=House rules::This PR breaks house rules and will not be auto-merged. Fix the lines above."
+          fi
       - name: Check Files
         id: check_files
         run: |
@@ -103,7 +130,8 @@ jobs:
       - name: Enable Auto Merge
         if: |
           steps.check_author.outputs.authorized == 'true' &&
-          steps.check_files.outputs.safe == 'true'
+          steps.check_files.outputs.safe == 'true' &&
+          steps.house.outputs.ok == 'true'
         run: gh pr merge --auto --squash "${{ github.event.pull_request.html_url }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,7 +143,8 @@ jobs:
         id: merge_state
         if: |
           steps.check_author.outputs.authorized == 'true' &&
-          steps.check_files.outputs.safe == 'true'
+          steps.check_files.outputs.safe == 'true' &&
+          steps.house.outputs.ok == 'true'
         run: |
           STATE=$(gh pr view "${{ github.event.pull_request.number }}" --json state --jq .state || echo UNKNOWN)
           echo "PR state: $STATE"
@@ -152,6 +181,11 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'schedule'
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: RokctAI/shared-workflows
+          path: .house-rules
+          persist-credentials: false
       - name: Re-evaluate Open Pull Requests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -198,6 +232,11 @@ jobs:
             FILES=$(gh pr view "$NUM" --json files --jq '.files[].path')
             if echo "$FILES" | grep -q ".github/workflows/"; then
               echo "PR #${NUM}: skipped (touches .github/workflows/)"
+              continue
+            fi
+
+            if ! bash .house-rules/scripts/house_rules/verify_pr.sh "$GH_REPO" "$NUM"; then
+              echo "PR #${NUM}: skipped (breaks house rules)"
               continue
             fi
 
