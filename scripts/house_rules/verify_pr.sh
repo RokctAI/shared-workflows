@@ -37,12 +37,14 @@
 #   bash verify_pr.sh RokctAI/agent 1190
 # Exit 0 = merge allowed; 1 = rejected (tell the PR's thread the printed how-to-fix lines).
 set -euo pipefail
-REPO="$1"; PR="$2"
+REPO="$1"
+PR="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
-gh api "repos/$REPO/pulls/$PR" > "$WORK/pr.json"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+gh api "repos/$REPO/pulls/$PR" >"$WORK/pr.json"
 BASE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base"]["ref"])' "$WORK/pr.json")"
-python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["body"] or "")' "$WORK/pr.json" > "$WORK/body.md"
+python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["body"] or "")' "$WORK/pr.json" >"$WORK/body.md"
 TITLE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["title"])' "$WORK/pr.json")"
 git init -q "$WORK/r"
 git -C "$WORK/r" remote add origin "https://github.com/$REPO"
