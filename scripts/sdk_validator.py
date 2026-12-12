@@ -234,6 +234,33 @@ def parse_flavor_manifests(flavor_manifest_paths):
             print(f"[!] Error parsing {path}: {e}")
     return flavor_data
 
+def install_froms(manifest_data):
+    """Every install `from` path in a manifest (top-level plus app_type flavor blocks)."""
+    froms = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k == 'from' and isinstance(v, str):
+                    froms.append(v.rstrip('/'))
+                else:
+                    walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(manifest_data)
+    return froms
+
+
+def uncovered_template_files(manifest_data, rel_paths):
+    """Template files (paths relative to the SDK half) that no install entry copies.
+    A file nothing installs never reaches the app (missing entries broke sticks-web).
+    Also used by house rules (scripts/house_rules/check.py) on a PR's new files."""
+    froms = install_froms(manifest_data)
+    return [p for p in rel_paths
+            if p.startswith('templates/') and not any(p == f or p.startswith(f + '/') for f in froms)]
+
+
 def validate_flavor_manifest(label, flavor_dir, manifest_path, logger):
     """Minimal structure rules for a frappe/nextjs SDK half.
 
@@ -267,6 +294,13 @@ def validate_flavor_manifest(label, flavor_dir, manifest_path, logger):
                     f"declares install from '{from_path}' but that path does "
                     f"not exist in the SDK half.", "ERROR", label)
                 valid = False
+    tdir = flavor_dir / 'templates'
+    if tdir.is_dir():
+        rels = [str(f.relative_to(flavor_dir)).replace(chr(92), '/') for f in tdir.rglob('*') if f.is_file()]
+        for rel in uncovered_template_files(data, rels):
+            logger.log(f"[{str(flavor_dir).replace(chr(92), '/')}] Template file '{rel}' has no "
+                       f"install entry, so it never reaches the app.", "ERROR", label)
+            valid = False
     return valid
 
 def parse_manifests(manifest_paths):
@@ -805,6 +839,13 @@ def find_non_remix_icons(text):
         for m in DART_ICON_RE.finditer(line):
             hits.append((no, m.group(0)))
     return hits
+
+
+# Loading UI: shimmers only, never spinners (Ray). Blocking on a PR's added lines through
+# house rules (scripts/house_rules/check.py, rule no-spinners), which uses this pattern.
+SPINNER_RE = re.compile(
+    r"\b(?:CircularProgressIndicator|LinearProgressIndicator|RefreshProgressIndicator|"
+    r"CupertinoActivityIndicator|SpinKit\w+|Spinner)\b|animate-spin|<Loader2?\b")
 
 
 def collect_non_remix_icons(base, rel_to=None, subdirs=None):
