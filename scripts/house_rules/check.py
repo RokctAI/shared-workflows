@@ -235,6 +235,13 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
                         r.fail("no-aliases", where, "keeps an old name / compatibility shim (NO ALIASES, Ray 2026-12-07).",
                                "Nothing is live: rename every caller and delete the old name in the same change.")
                         break
+            if on("no-spinners") and path.endswith((".dart", ".tsx", ".jsx")) and \
+                    re.search(r"\b(?:CircularProgressIndicator|LinearProgressIndicator|RefreshProgressIndicator|"
+                              r"CupertinoActivityIndicator|SpinKit\w+|Spinner|animate-spin|<Loader2?\b)", text) \
+                    and not allowed(text, "no-spinners"):
+                r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
+                       "Use the shared shimmer instead: AppShimmer (core base/dart components/helper/shimmer.dart) "
+                       "shaped like the content that is loading.")
             if on("branding") and is_copy:
                 for pat, fix in BRANDING:
                     if re.search(pat, text, re.I if "bot" in pat else 0) and not allowed(text, "branding"):

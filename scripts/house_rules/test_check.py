@@ -60,6 +60,10 @@ class T(unittest.TestCase):
     def test_frappe(self):
         self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
 
+    def test_spinners(self):
+        self.assertEqual(self.rules({}, {"lib/a.dart": "return const CircularProgressIndicator();\n"}), ["no-spinners"])
+        self.assertEqual(self.rules({}, {"lib/a.dart": "return const AppShimmer();\n"}), [])
+
     def test_frozen_allow(self):
         self.assertEqual(self.rules({"frozen_allow": ["skills/.rok/frappe/**"]}, {"skills/.rok/frappe/a.py": "x\n"}), [])
 
