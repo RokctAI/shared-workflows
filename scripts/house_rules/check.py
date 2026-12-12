@@ -58,6 +58,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from sdk_validator import SPINNER_RE, uncovered_template_files  # noqa: E402  one implementation, shared with the SDK validator
 from dataclasses import dataclass, field
 
 DEFAULTS = {
@@ -236,8 +239,7 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
                                "Nothing is live: rename every caller and delete the old name in the same change.")
                         break
             if on("no-spinners") and path.endswith((".dart", ".tsx", ".jsx")) and \
-                    re.search(r"\b(?:CircularProgressIndicator|LinearProgressIndicator|RefreshProgressIndicator|"
-                              r"CupertinoActivityIndicator|SpinKit\w+|Spinner|animate-spin|<Loader2?\b)", text) \
+                    SPINNER_RE.search(text) \
                     and not allowed(text, "no-spinners"):
                 r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
                        "Use the shared shimmer instead: AppShimmer (core base/dart components/helper/shimmer.dart) "
@@ -393,18 +395,6 @@ def check_patches(repo, base, head, files, pdir, r: Result):
                        f"Add a line for {num} (what it changes and why) to patches/CHANGES.md.")
 
 
-def _froms(node, out):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if k == "from" and isinstance(v, str):
-                out.append(v.rstrip("/"))
-            else:
-                _froms(v, out)
-    elif isinstance(node, list):
-        for v in node:
-            _froms(v, out)
-
-
 def check_manifests(repo, head, files, globs, r: Result):
     manifests = [p for p in git(repo, "ls-tree", "-r", "--name-only", head).splitlines()
                  if p.endswith("manifest.json") and match(p, globs)]
@@ -419,13 +409,11 @@ def check_manifests(repo, head, files, globs, r: Result):
         except (subprocess.CalledProcessError, json.JSONDecodeError):
             r.fail("template-manifest", mpath, "is not valid JSON.", "Fix the JSON.")
             continue
-        froms = []
-        _froms(data, froms)
-        for p in new:
-            rel = p[len(root) + 1:] if root else p
-            if not any(rel == f or rel.startswith(f + "/") for f in froms):
-                r.fail("template-manifest", p, f"is a new template file with no install entry in {mpath}.",
-                       f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
+        rels = {(p[len(root) + 1:] if root else p): p for p in new}
+        for rel in uncovered_template_files(data, list(rels)):
+            p = rels[rel]
+            r.fail("template-manifest", p, f"is a new template file with no install entry in {mpath}.",
+                   f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
 
 
 def main():
