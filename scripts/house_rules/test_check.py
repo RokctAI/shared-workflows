@@ -1,0 +1,69 @@
+"""Tests for check.py: python3 -m unittest scripts/house_rules/test_check.py"""
+import json, os, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.dirname(__file__))
+import check  # noqa: E402
+
+
+def sh(repo, *a):
+    subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)
+
+
+class T(unittest.TestCase):
+    def repo(self, cfg, files):
+        d = tempfile.mkdtemp()
+        sh(d, "init", "-q", "-b", "main"); sh(d, "config", "user.email", "t@t"); sh(d, "config", "user.name", "t")
+        os.makedirs(f"{d}/.rokct"); json.dump(cfg, open(f"{d}/.rokct/house-rules.json", "w"))
+        open(f"{d}/x", "w").write("x\n"); sh(d, "add", "-A"); sh(d, "commit", "-qm", "base")
+        sh(d, "checkout", "-qb", "pr")
+        for p, t in files.items():
+            os.makedirs(os.path.dirname(f"{d}/{p}") or d, exist_ok=True); open(f"{d}/{p}", "w").write(t)
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "pr")
+        return d
+
+    def rules(self, cfg, files, body=None):
+        return sorted({f[0] for f in check.check(self.repo(cfg, files), "main", "pr", body, None).failures})
+
+    def test_frappe(self):
+        self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
+
+    def test_branding(self):
+        self.assertEqual(self.rules({}, {"app/l10n/en.arb": '{"a": "Made by ROKCT"}\n'}), ["branding"])
+        self.assertEqual(self.rules({}, {"app/l10n/en.arb": '{"a": "Your bot is ready"}\n'}), ["branding"])
+        self.assertEqual(self.rules({}, {"src/bot-messages.ts": "const bot = 1\n"}), [])
+
+    def test_secret_and_new_secret(self):
+        self.assertEqual(self.rules({}, {"a.py": "k='ghp_" + "a" * 36 + "'\n"}), ["secrets"])
+        self.assertEqual(self.rules({}, {".github/workflows/c.yml": "t: ${{ secrets.MY_TOKEN }}\n"}), ["new-secret"])
+        self.assertEqual(self.rules({}, {".github/workflows/c.yml": "t: ${{ secrets.MONOREPO_PAT }}\n"}), [])
+
+    def test_alias(self):
+        self.assertEqual(self.rules({}, {"a.py": "old = new  # kept for backwards compatibility\n"}), ["no-aliases"])
+        self.assertEqual(self.rules({}, {"a.py": "old = new  # backward compat  house-rules: allow no-aliases\n"}), [])
+
+    def test_icons(self):
+        self.assertEqual(self.rules({"app_shell": True}, {"android/res/mipmap-hdpi/ic_launcher.png": "x"}), ["icons-in-shell"])
+
+    def test_manifest(self):
+        m = {"installs": [{"from": "templates/app/a", "to": "app/a"}]}
+        files = {"sdk/nextjs/manifest.json": json.dumps(m), "sdk/nextjs/templates/app/a/ok.ts": "x\n",
+                 "sdk/nextjs/templates/app/b/missing.ts": "x\n"}
+        self.assertEqual(self.rules({"manifests": ["*/nextjs/manifest.json"]}, files), ["template-manifest"])
+
+    def test_render(self):
+        cfg = {"ui_paths": ["ui/**"]}
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, "Adds a button to the chat screen for users."), ["render-reference"])
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, "Adds a button. Render: chat-light-render.png approved."), [])
+
+    def test_patches(self):
+        good = "From x\nSubject: [PATCH] Sticks: do a thing\n\ndiff --git a/f b/f\n"
+        cfg = {"patch_dir": "patches"}
+        self.assertEqual(self.rules(cfg, {"patches/series": "0001-a.patch\n", "patches/0001-a.patch": good,
+                                          "patches/CHANGES.md": "| 0001 | a |\n"}), [])
+        self.assertEqual(self.rules(cfg, {"patches/series": "0001-a.patch\n", "patches/0001-a.patch": good}), ["rakazo-patches"])
+        bad = "Subject: [PATCH] do a thing\n\ndiff --git a/f b/f\n"
+        self.assertEqual(self.rules(cfg, {"patches/series": "\n", "patches/0001-a.patch": bad,
+                                          "patches/CHANGES.md": "0001"}), ["rakazo-patches"])
+
+
+if __name__ == "__main__":
+    unittest.main()
