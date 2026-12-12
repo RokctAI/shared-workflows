@@ -1304,6 +1304,17 @@ jobs:
 
           echo "✅ .env/production.env ready for Flutter."
           echo "📋 Keys loaded: $(wc -l < .env/production.env)"
+          # Only the keys the app's Dart code reads (String/bool/int
+          # .fromEnvironment('KEY')) go to the Windows build. The whole
+          # production.env pushed the flutter_assemble command line past
+          # cmd.exe's limit (MSB8066), and the release build then shipped
+          # with none of them (empty STICKS_BASE_URL on Windows).
+          if [ -f .env/production.env ]; then
+            grep -rhoE "fromEnvironment\(\s*'[A-Za-z0-9_]+'" --include='*.dart' lib .rokct/cache 2>/dev/null \
+              | sed -E "s/.*'([A-Za-z0-9_]+)'/\1/" | sort -u > .env/keys.txt || true
+            awk -F= 'NR==FNR{k[$1]=1;next} ($1 in k)' .env/keys.txt .env/production.env > .env/windows.env
+            echo "Windows defines: $(wc -l < .env/windows.env) of $(wc -l < .env/production.env) keys ($(wc -c < .env/windows.env) bytes)"
+          fi
         continue-on-error: false
 
       - name: Build Windows
@@ -1335,13 +1346,13 @@ jobs:
           # leading slash.
           CXXFLAGS: "-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
         run: |
-          # Same command as universal-release.yml's build-windows, which is
-          # green on the same image. With --dart-define-from-file the whole
-          # production.env goes, base64-encoded, onto the flutter_assemble
-          # custom-build command line, likely past cmd.exe's 8191-char limit:
-          # MSB8066 with no Dart error (sticks job 150681409364, Polaris
-          # 2026-12-12). The release build never passed the env file either.
-          flutter build windows --release --dart-define=RELEASES_REPO="$GITHUB_REPOSITORY"
+          # Only the defines the app reads (.env/windows.env, above): the
+          # whole production.env, base64-encoded onto the flutter_assemble
+          # command line, failed with MSB8066 and no Dart error (sticks job
+          # 150681409364, Polaris 2026-12-12).
+          BUILD_ARGS=(build windows --release --dart-define=RELEASES_REPO="$GITHUB_REPOSITORY")
+          if [ -f .env/windows.env ]; then BUILD_ARGS+=(--dart-define-from-file=.env/windows.env); fi
+          flutter "${BUILD_ARGS[@]}"
 
       - name: Zip Windows App
         shell: pwsh
