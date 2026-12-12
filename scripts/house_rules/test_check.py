@@ -50,12 +50,12 @@ class T(unittest.TestCase):
         open(f"{d}/x", "w").write("x\n"); sh(d, "add", "-A"); sh(d, "commit", "-qm", "base")
         sh(d, "checkout", "-qb", "pr")
         for p, t in files.items():
-            os.makedirs(os.path.dirname(f"{d}/{p}") or d, exist_ok=True); open(f"{d}/{p}", "w").write(t)
+            os.makedirs(os.path.dirname(f"{d}/{p}") or d, exist_ok=True); open(f"{d}/{p}", "w", encoding="latin1").write(t)
         sh(d, "add", "-A"); sh(d, "commit", "-qm", "pr")
         return d
 
-    def rules(self, cfg, files, body=None, approvals=None):
-        return sorted({f[0] for f in check.check(self.repo(cfg, files), "main", "pr", body, None, approvals).failures})
+    def rules(self, cfg, files, body=None):
+        return sorted({f[0] for f in check.check(self.repo(cfg, files), "main", "pr", body, None).failures})
 
     def test_frappe(self):
         self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
@@ -89,14 +89,17 @@ class T(unittest.TestCase):
         self.assertEqual(self.rules({"manifests": ["*/nextjs/manifest.json"]}, files), ["template-manifest"])
 
     def test_render(self):
-        cfg = {"ui_paths": ["ui/**"]}
-        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, "Adds a button to the chat screen for users."), ["render-reference"])
-        body = "Adds a button. Render: renders/chat-light-render.png approved."
-        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, body, {}), ["render-reference"])
-        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, body, None), ["render-reference"])
-        ok = {"chat-light-render.png": {"message_id": "cmsg_1", "words": "yes"}}
-        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, body, ok), [])
-        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, "Removal only: drops the old banner from chat."), [])
+        import base64
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+        stamped = png + b"tEXtrokct-render\x00shared-workflows"
+        cfg = {"ui_paths": {"ui/**": "render", "web/**": "screenshot"}}
+        body = "Adds a button to the chat screen for users."
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, body), ["render-reference"])
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n", "r/a.png": png.decode("latin1")}, body), ["render-reference"])
+        self.assertEqual(self.rules(cfg, {"web/a.tsx": "x\n", "r/a.png": png.decode("latin1")}, body), [])
+        self.assertEqual(self.rules(cfg, {"web/a.tsx": "x\n"}, body + " see shot.png"), ["render-reference"])
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n"}, "Removal only: drops the old banner from the chat screen."), [])
+        self.assertEqual(self.rules(cfg, {"ui/a.dart": "x\n", "r/a.png": stamped.decode("latin1")}, body), [])
 
     def test_patches(self):
         good = "From x\nSubject: [PATCH] Sticks: do a thing\n\ndiff --git a/f b/f\n"

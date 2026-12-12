@@ -20,7 +20,7 @@ Where it runs:
 | `secrets` | Real-looking keys/tokens/private keys in code. | |
 | `new-secret` | A workflow using a secret not in `allowed_secrets` (default MONOREPO_PAT, GITHUB_TOKEN). Use MONOREPO_PAT for GitHub. | Ray 2026-12-07 |
 | `icons-in-shell` | (repos with `"app_shell": true`) app icon files added to the shell. Icons live in the home SDK's `templates/branding/`. | Ray 2026-12-04 |
-| `render-reference` | A PR touching `ui_paths` must name a render file that Ray said yes to. Yeses live in RokctAI/agent `.rokct/approvals/renders.jsonl`, one line each: `{"render": "folder/x-light-render.png", "message_id": "cmsg_…", "words": "Ray's own words", "date": "YYYY-MM-DD"}`. The thread that gets the yes adds the line. A render with no line fails: get Ray's yes first. Exempt: "removal only" or "no visible change" in the body (removals need no render, Ray 2026-12-08). | Ray: UI needs his yes on a light-mode render |
+| `render-reference` | A PR touching `ui_paths` must carry real proof of the changed UI: an image file added in the PR or linked in its body (not just a mention). `render` paths (Flutter app UI) need a PNG made by the render tool (`scripts/render`, `render.py frame`, which stamps it); `screenshot` paths (sites, Frappe-style/Pulsar web pages) need a screenshot of the built page. Exempt: "removal only" / "no visible change" in the body. | Ray 2026-12-12 |
 | `pr-format` | Empty/too-short PR body, a title like "Update", or (with `"conventional_title": true`) a title without a `feat:`/`fix(scope):` type. | |
 
 ## Per-repo settings: `.rokct/house-rules.json`
@@ -29,7 +29,8 @@ Where it runs:
 {
   "patch_dir": "patches",
   "manifests": ["*/nextjs/manifest.json"],
-  "ui_paths": ["lib/**/*.dart"],
+  "ui_paths": {"lib/**/*.dart": "render", "web/**/*.tsx": "screenshot"},
+  "ui_proof": "screenshot",
   "app_shell": true,
   "copy_paths_extra": ["site/**"],
   "allowed_secrets_extra": ["PLAY_SERVICE_ACCOUNT"],

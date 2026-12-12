@@ -134,7 +134,7 @@ class Result:
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, encoding="utf-8", errors="replace").stdout
 
 
 def match(path, globs):
@@ -185,7 +185,7 @@ def allowed(line, rule):
     return re.search(r"house-rules:\s*allow\s+" + re.escape(rule), line) is not None
 
 
-def check(repo, base, head, pr_body, pr_title, approvals=None) -> Result:
+def check(repo, base, head, pr_body, pr_title) -> Result:
     cfg = load_config(repo)
     off = set(cfg["disable"])
     r = Result()
@@ -249,22 +249,7 @@ def check(repo, base, head, pr_body, pr_title, approvals=None) -> Result:
     if on("template-manifest") and cfg["manifests"]:
         check_manifests(repo, head, files, cfg["manifests"], r)
     if on("render-reference") and cfg["ui_paths"] and pr_body is not None:
-        ui = [p for s, p, _ in files if s != "D" and match(p, cfg["ui_paths"])]
-        exempt = re.search(r"no visible change|removal only", pr_body, re.I)
-        if ui and not exempt:
-            named = {os.path.basename(m) for m in re.findall(r"[\w./-]+\.(?:png|jpe?g|gif|webp|pdf)", pr_body, re.I)}
-            ok = named & set(approvals or {})
-            if not named:
-                r.fail("render-reference", ui[0], f"changes UI ({len(ui)} file(s)) but the PR body names no render.",
-                       "Name Ray's approved light-mode render file in the PR body (e.g. chat-light-render-v2.png), or "
-                       "write 'no visible change' / 'removal only' if nothing new is shown.")
-            elif approvals is None:
-                r.fail("render-reference", ui[0], "could not read the render approvals record, so Ray's yes can't be confirmed.",
-                       "Run with --approvals pointing at RokctAI/agent .rokct/approvals/renders.jsonl.")
-            elif not ok:
-                r.fail("render-reference", ui[0], f"render(s) {', '.join(sorted(named))} have no recorded yes from Ray.",
-                       "Get Ray's yes on the render first. The thread that gets it adds a line to RokctAI/agent "
-                       ".rokct/approvals/renders.jsonl (render, Ray's message id, his words, date).")
+        check_ui_proof(repo, base, head, files, pr_body, cfg, r)
     if on("pr-format") and pr_body is not None and cfg["require_pr_body"]:
         if len(pr_body.strip()) < 40:
             r.fail("pr-format", "PR body", "is empty or too short.",
@@ -277,6 +262,78 @@ def check(repo, base, head, pr_body, pr_title, approvals=None) -> Result:
             r.fail("pr-format", "PR title", f"'{pr_title}' is not a conventional title.",
                    "Start it with a type, e.g. 'feat(scope): what it does' or 'fix: what it fixes'.")
     return r
+
+
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+RENDER_STAMP = b"rokct-render"
+
+
+def _ui_kind(path, cfg):
+    """ui_paths is a list (kind from ui_proof) or {glob: "render"|"screenshot"}."""
+    up = cfg["ui_paths"]
+    if isinstance(up, dict):
+        for g, kind in up.items():
+            if match(path, [g]):
+                return kind
+        return None
+    return cfg.get("ui_proof", "screenshot") if match(path, up) else None
+
+
+def _is_image(b):
+    return b[:8] == b"\x89PNG\r\n\x1a\n" or b[:3] == b"\xff\xd8\xff" or b[:4] == b"RIFF" or b[:4] == b"GIF8"
+
+
+def _fetch(url):
+    import urllib.request
+    req = urllib.request.Request(url)
+    tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if tok and ("github.com" in url or "githubusercontent.com" in url):
+        req.add_header("Authorization", f"token {tok}")
+    m = re.match(r"https://github\.com/([^/]+/[^/]+)/blob/([^/]+)/(.+)", url)
+    if m:  # blob page -> raw file
+        req.full_url = f"https://api.github.com/repos/{m.group(1)}/contents/{m.group(3)}?ref={m.group(2)}"
+        req.add_header("Accept", "application/vnd.github.raw")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.read(20_000_000)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def check_ui_proof(repo, base, head, files, body, cfg, r: Result):
+    kinds = {}
+    for s_, p, _ in files:
+        if s_ != "D":
+            k = _ui_kind(p, cfg)
+            if k:
+                kinds.setdefault(k, p)
+    if not kinds or re.search(r"no visible change|removal only", body, re.I):
+        return
+    images = []  # (name, bytes)
+    for s_, p, _ in files:
+        if s_ in "AMR" and p.lower().endswith(IMG_EXT):
+            try:
+                images.append((p, subprocess.run(["git", "-C", repo, "show", f"{head}:{p}"], capture_output=True,
+                                                 check=True).stdout))
+            except subprocess.CalledProcessError:
+                pass
+    for url in set(re.findall(r"https://[^\s)\]\"'>]+", body)):
+        if url.lower().split("?")[0].endswith(IMG_EXT) or "user-attachments" in url or "/blob/" in url:
+            b = _fetch(url)
+            if b:
+                images.append((url, b))
+    real = [(n, b) for n, b in images if _is_image(b)]
+    if "render" in kinds:
+        if not any(RENDER_STAMP in b for _, b in real):
+            r.fail("render-reference", kinds["render"],
+                   "changes app UI but the PR carries no render made by the render tool.",
+                   "Make the render with RokctAI/shared-workflows scripts/render (render.py frame ...), then add the PNG "
+                   "to the PR or link it in the body. Removals: write 'removal only'.")
+    if "screenshot" in kinds and not real:
+        r.fail("render-reference", kinds["screenshot"],
+               "changes web UI but the PR carries no screenshot (a real image file, not a mention).",
+               "Screenshot the built page, add the image to the PR or link it in the body. "
+               "Removals: write 'removal only'.")
 
 
 def check_patches(repo, base, head, files, pdir, r: Result):
@@ -364,22 +421,6 @@ def check_manifests(repo, head, files, globs, r: Result):
                        f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
 
 
-def load_approvals(path):
-    """Ray's render yeses: {basename: entry}. Only entries with his message id and words count."""
-    if not path or not os.path.exists(path):
-        return None
-    out = {}
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            e = json.loads(line)
-            if e.get("render") and e.get("message_id") and e.get("words"):
-                out[os.path.basename(e["render"])] = e
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=".")
@@ -387,11 +428,10 @@ def main():
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--pr-body-file")
     ap.add_argument("--pr-title")
-    ap.add_argument("--approvals", help="renders.jsonl: one JSON object per Ray-approved render")
     a = ap.parse_args()
     body = open(a.pr_body_file).read() if a.pr_body_file else None
     try:
-        res = check(a.repo, a.base, a.head, body, a.pr_title, load_approvals(a.approvals))
+        res = check(a.repo, a.base, a.head, body, a.pr_title)
     except subprocess.CalledProcessError as e:
         print(f"House rules: could not compare {a.base}...{a.head}: {e.stderr.strip()}\n"
               "    How to fix: fetch more history (e.g. git fetch --depth=200 origin main) and run again.")
