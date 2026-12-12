@@ -26,6 +26,9 @@ class T(unittest.TestCase):
     def test_frappe(self):
         self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
 
+    def test_frozen_allow(self):
+        self.assertEqual(self.rules({"frozen_allow": ["skills/.rok/frappe/**"]}, {"skills/.rok/frappe/a.py": "x\n"}), [])
+
     def test_branding(self):
         self.assertEqual(self.rules({}, {"app/l10n/en.arb": '{"a": "Made by ROKCT"}\n'}), ["branding"])
         self.assertEqual(self.rules({}, {"app/l10n/en.arb": '{"a": "Your bot is ready"}\n'}), ["branding"])
@@ -38,7 +41,9 @@ class T(unittest.TestCase):
 
     def test_alias(self):
         self.assertEqual(self.rules({}, {"a.py": "old = new  # kept for backwards compatibility\n"}), ["no-aliases"])
-        self.assertEqual(self.rules({}, {"a.py": "old = new  # backward compat  house-rules: allow no-aliases\n"}), [])
+        self.assertEqual(self.rules({}, {"a.py": "old = new  # alias kept for backward compat  house-rules: allow no-aliases\n"}), [])
+        self.assertEqual(self.rules({}, {"a.py": "# backwards compatibility: old questions.md files still compile\n"}), [])
+        self.assertEqual(self.rules({}, {"a.py": "`root` is accepted for backwards compatibility\n"}), ["no-aliases"])
 
     def test_icons(self):
         self.assertEqual(self.rules({"app_shell": True}, {"android/res/mipmap-hdpi/ic_launcher.png": "x"}), ["icons-in-shell"])

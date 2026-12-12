@@ -30,6 +30,8 @@ DEFAULTS = {
     "disable": [],
     # Rule: Frappe is frozen (Ray 2026-12-06). Any changed path matching these fails.
     "frozen_paths": ["frappe/**", "**/frappe/**"],
+    # Paths named frappe that are not the frozen Frappe code (e.g. a skill ABOUT Frappe).
+    "frozen_allow": [],
     # Rule: branding. Only checked in user-facing copy files.
     "copy_paths": ["**/*.arb", "**/*.html", "**/l10n/**", "**/i18n/**", "**/copy/**",
                    "**/content/**", "**/marketing/**", "**/*.mdx", "**/templates/branding/**"],
@@ -66,7 +68,9 @@ SECRET_PATTERNS = [
 ]
 
 ALIAS_PATTERNS = [
-    r"backwards?[- ]compat",
+    # Compatibility for old NAMES (not old data): an alias/old name/param kept "for backwards compatibility".
+    r"(?:accepted|kept|alias|old name|deprecated|parameter|argument|flag)\b.{0,40}backwards?[- ]compat",
+    r"backwards?[- ]compat\w*.{0,40}\b(?:alias|shim|old name)",
     r"\bdeprecated alias\b",
     r"\blegacy alias\b",
     r"\bkept for compat",
@@ -161,7 +165,8 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
     on = lambda rule: rule not in off  # noqa: E731
 
     for status, path, old in files:
-        if on("frozen-frappe") and (match(path, cfg["frozen_paths"]) or (old and match(old, cfg["frozen_paths"]))):
+        frozen = lambda x: x and match(x, cfg["frozen_paths"]) and not match(x, cfg["frozen_allow"])  # noqa: E731
+        if on("frozen-frappe") and (frozen(path) or frozen(old)):
             r.fail("frozen-frappe", path, "changes a frappe/ path; Frappe is frozen (Ray 2026-12-06).",
                    "Revert this file and make the change in the SDK's pulsar/ folder instead.")
         if on("icons-in-shell") and cfg["app_shell"] and status in "AR" and match(path, ICON_GLOBS):
@@ -323,7 +328,12 @@ def main():
     ap.add_argument("--pr-title")
     a = ap.parse_args()
     body = open(a.pr_body_file).read() if a.pr_body_file else None
-    res = check(a.repo, a.base, a.head, body, a.pr_title)
+    try:
+        res = check(a.repo, a.base, a.head, body, a.pr_title)
+    except subprocess.CalledProcessError as e:
+        print(f"House rules: could not compare {a.base}...{a.head}: {e.stderr.strip()}\n"
+              "    How to fix: fetch more history (e.g. git fetch --depth=200 origin main) and run again.")
+        return 2
     if not res.failures:
         print("House rules: all clear.")
         return 0
