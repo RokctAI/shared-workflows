@@ -1,3 +1,37 @@
+# Copyright (c) 2026 ROKCT INTELLIGENCE (PTY) LTD
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+# Structured failure record for consumer build / verify / emulator jobs.
+#
+#   write   collects what the run knows into failure-record.json
+#   render  turns a record (plus optional overlay fields) into Markdown for
+#           failure PRs, the central build-failure issue and the SDK poller
+#
+# The record is additive: unknown fields stay null. Nothing here may ever
+# fail the calling step - every error is swallowed and the script exits 0.
+#
+# Usage:
+#   python3 failure_record.py write --out failure-record.json --stage build \
+#       [--log build_log.txt] [--class build] [--screenshot-artifact NAME]
+#   python3 failure_record.py render failure-record.json [--overlay JSON] \
+#       [--out file.md]
 """Tests for check.py: python3 -m unittest scripts/house_rules/test_check.py"""
 import json, os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
