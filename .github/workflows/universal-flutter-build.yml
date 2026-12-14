@@ -1051,6 +1051,17 @@ jobs:
           else
             echo "ℹ️ No .rokct/config/app_type - not an app shell. Skipping composer manifest selection."
           fi
+      - name: Ensure unzip (Windows)
+        # subosito/flutter-action's setup.sh unpacks the Flutter SDK with
+        # `unzip`, which the current windows-latest image no longer ships.
+        # Without it, any cache miss fails with "unzip: command not found".
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+            echo "C:\\ProgramData\\chocolatey\\bin" >> "$GITHUB_PATH"
+          fi
+          unzip -v | head -n 1 || true
       - name: Setup Flutter
         # Must run BEFORE the compose step: the composer itself invokes
         # `flutter pub get` inside the SDK caches it clones.
