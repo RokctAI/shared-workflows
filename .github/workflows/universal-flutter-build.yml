@@ -1051,6 +1051,12 @@ jobs:
           else
             echo "ℹ️ No .rokct/config/app_type - not an app shell. Skipping composer manifest selection."
           fi
+      - name: Ensure unzip (Windows)
+        # subosito/flutter-action unzips the Flutter SDK with `unzip` in Git
+        # Bash; newer windows-latest images ship without it, so a cache miss
+        # failed with "unzip: command not found" (Minilauncher, 2026-12-14).
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - name: Setup Flutter
         # Must run BEFORE the compose step: the composer itself invokes
         # `flutter pub get` inside the SDK caches it clones.
