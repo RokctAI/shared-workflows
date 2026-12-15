@@ -1,0 +1,24 @@
+name: App Release
+
+# Thin caller: logic lives in RokctAI/shared-workflows app-weekly-release.yml.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Weekly, Monday 06:00 UTC
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Auto Release (Weekly)', 'Play Store Deploy']
+    types: [completed]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+jobs:
+  release:
+    uses: RokctAI/shared-workflows/.github/workflows/app-weekly-release.yml@main
+    with:
+      mode: ${{ github.event_name == 'workflow_run' && 'report' || 'bump' }}
+      app_name: APP_NAME
+    secrets:
+      MONOREPO_PAT: ${{ secrets.MONOREPO_PAT }}
