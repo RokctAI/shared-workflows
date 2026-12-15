@@ -1037,3 +1037,14 @@ class TestPulsarCompliance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestNginxHeadersSkipsNonNginxConf(unittest.TestCase):
+    def test_journald_conf_is_not_an_nginx_config(self):
+        import tempfile
+        from compliance.layer_4_5 import check_layer4_5_file_safety
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "journald-audit.conf")
+            with open(p, "w") as f:
+                f.write("[Journal]\nStorage=persistent\n")
+            self.assertEqual(check_layer4_5_file_safety(p), [])

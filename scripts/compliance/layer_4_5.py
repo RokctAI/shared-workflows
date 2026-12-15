@@ -183,6 +183,9 @@ def check_layer4_5_file_safety(filepath):
         try:
             with open(filepath, "r", encoding="utf-8") as f:
                 content = f.read()
+            # Only nginx server blocks send headers; other .conf files (journald, systemd, sysctl) are not web servers.
+            if not any(l.strip().startswith(("server {", "server{")) for l in content.splitlines()):
+                return errors
             if "x-frame-options" not in content.lower():
                 errors.append({
                     "line": 1,
