@@ -17,7 +17,8 @@ status() { # $1 ok|FAILED, $2 why
   fi
   [ -n "$n" ] && gh api "repos/$REPO/issues/$n/comments" -f body="$line" >/dev/null 2>&1 || true
   [ "$1" = ok ] || {
-    echo "::error::$line"; exit 1
+    echo "::error::$line"
+    exit 1
   }
 }
 
@@ -30,7 +31,8 @@ read_ver() {
 if [ "$MODE" = report ]; then
   VER=$(read_ver)
   if [ "$RUN_CONCLUSION" = success ]; then
-    status ok "$RUN_NAME passed $RUN_URL"; exit 0
+    status ok "$RUN_NAME passed $RUN_URL"
+    exit 0
   fi
   failed=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
     --jq '[.jobs[] | select(.conclusion=="failure") | .name + " / " + ([.steps[]? | select(.conclusion=="failure") | .name][0] // "?")] | join("; ")' 2>/dev/null)
