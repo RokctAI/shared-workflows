@@ -2878,6 +2878,15 @@ jobs:
 
            # Check if release already exists (handles protected tags / static RCs)
            if gh release view "$TAG" >/dev/null 2>&1; then
+              # A stable version is published once. Rebuilding under it would
+              # replace files phones already installed, so they never see an
+              # update (Sticks 1.2.34, 2026-12-15). Bump version.json instead.
+              if [ "${{ env.IS_PRERELEASE }}" != "true" ] && \
+                 [ "$(gh release view "$TAG" --json assets --jq '.assets | length')" -gt 0 ]; then
+                 echo "::warning::$TAG is already published. Not replacing its files; the next scripted release bumps the version."
+                 echo "$TAG already published, files left as they are (no in-place rebuild)." >> "$GITHUB_STEP_SUMMARY"
+                 exit 0
+              fi
               echo "♻️ Release $TAG already exists. Updating notes and assets..."
               # Update release notes and metadata (works with protected tags)
               gh release edit "$TAG" \
