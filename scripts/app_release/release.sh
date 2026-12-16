@@ -41,6 +41,19 @@ fi
 
 # mode=bump
 OLD=$(read_ver)
+# Bump only when main has changes since the last release; never rebuild an
+# existing version in place. No release yet counts as changes.
+TAG=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)
+if [ -n "$TAG" ]; then
+  CHANGES=$(gh api "repos/$REPO/compare/$TAG...main" \
+    --jq '[.commits[] | select(.commit.message | startswith("chore(release)") | not)] | length' 2>/dev/null) ||
+    status FAILED "cannot compare main with last release $TAG"
+  if [ "$CHANGES" = 0 ]; then
+    VER="$OLD"
+    status ok "skipped, no changes since $TAG"
+    exit 0
+  fi
+fi
 [[ "$OLD" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || status FAILED "cannot read version (got '$OLD') from version.json or pubspec.yaml"
 IFS=. read -r MA MI PA <<<"$OLD"
 VER="$MA.$MI.$((PA + 1))"
