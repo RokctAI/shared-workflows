@@ -538,6 +538,26 @@ class TestCheckFixtures(unittest.TestCase):
                     f"{check_id}: clean fixture produced a false positive",
                 )
 
+    def test_nginx_header_check_skips_non_nginx_files(self):
+        # A journald config, a Python file and a workflow YAML can match on name or .conf
+        # extension without being nginx configs: they must not need nginx security headers.
+        non_nginx = [
+            ("platform/audit-logs/journald-audit.conf", "[Journal]\nStorage=persistent\n"),
+            ("platform/scripts/ingress_nginx_check.py", "import os\nprint('nginx -t')\n"),
+            (".github/workflows/ingress-nginx-check.yml", "name: Ingress nginx config check\non: push\n"),
+        ]
+        for relpath, content in non_nginx:
+            with self.subTest(file=relpath):
+                self.assertNotIn(
+                    "nginx-secure-headers", self._checks_for(relpath, content),
+                    f"{relpath}: non-nginx file flagged for nginx headers",
+                )
+        # A real nginx server block without the headers must still trip the check.
+        self.assertIn(
+            "nginx-secure-headers",
+            self._checks_for("deploy/ingress.conf", "server {\n  listen 80;\n}\n"),
+        )
+
     def test_unknown_api_path_negative(self):
         """api-unknown-path / obs-unknown-api-path clear inside a known API path."""
         found = self._checks_for("api/auth/svc.py", WHITELIST_CLEAN)
