@@ -60,6 +60,27 @@ class T(unittest.TestCase):
     def test_frappe(self):
         self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
 
+    def frappe_change(self, change):
+        """A repo whose base holds lms/frappe/a.py; change(d) makes the PR commit."""
+        d = tempfile.mkdtemp()
+        sh(d, "init", "-q", "-b", "main"); sh(d, "config", "user.email", "t@t"); sh(d, "config", "user.name", "t")
+        os.makedirs(f"{d}/lms/frappe")
+        open(f"{d}/lms/frappe/a.py", "w").write("def a():\n    return 1\n")
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "base"); sh(d, "checkout", "-qb", "pr")
+        change(d)
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "pr")
+        return sorted({f[0] for f in check.check(d, "main", "pr", None, None).failures})
+
+    def test_frappe_delete_allowed(self):
+        self.assertEqual(self.frappe_change(lambda d: os.remove(f"{d}/lms/frappe/a.py")), [])
+
+    def test_frappe_edit_and_rename_still_fail(self):
+        self.assertEqual(self.frappe_change(lambda d: open(f"{d}/lms/frappe/a.py", "a").write("x = 2\n")),
+                         ["frozen-frappe"])
+        def move(d):
+            os.makedirs(f"{d}/lms/pulsar"); os.rename(f"{d}/lms/frappe/a.py", f"{d}/lms/pulsar/a.py")
+        self.assertEqual(self.frappe_change(move), ["frozen-frappe"])
+
     def test_spinners(self):
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const CircularProgressIndicator();\n"}), ["no-spinners"])
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const AppShimmer();\n"}), [])
