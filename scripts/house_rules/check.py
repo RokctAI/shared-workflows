@@ -203,9 +203,12 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
 
     for status, path, old in files:
         frozen = lambda x: x and match(x, cfg["frozen_paths"]) and not match(x, cfg["frozen_allow"])  # noqa: E731
-        if on("frozen-frappe") and (frozen(path) or frozen(old)):
+        # Deleting a frappe/ file is allowed: Frappe code is being removed where pulsar/ already
+        # covers it (Ray 2026-12-18). Adding, editing or renaming one still fails.
+        if on("frozen-frappe") and status != "D" and (frozen(path) or frozen(old)):
             r.fail("frozen-frappe", path, "changes a frappe/ path; Frappe is frozen (Ray 2026-12-06).",
-                   "Revert this file and make the change in the SDK's pulsar/ folder instead.")
+                   "Revert this file and make the change in the SDK's pulsar/ folder instead. "
+                   "Only deleting a frappe/ file is allowed.")
         if on("icons-in-shell") and cfg["app_shell"] and status in "AR" and match(path, ICON_GLOBS):
             r.fail("icons-in-shell", path, "adds an app icon to an app shell.",
                    "Delete it here. Icons live in the home SDK's templates/branding/ and are copied in by the installer.")

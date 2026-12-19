@@ -12,7 +12,7 @@ Where it runs:
 
 | Rule id | What it rejects | Source |
 |---|---|---|
-| `frozen-frappe` | Any change under a `frappe/` path. Change the SDK's `pulsar/` instead. Paths only named after Frappe (e.g. a skill about it) go in `frozen_allow`. | Ray 2026-12-06 |
+| `frozen-frappe` | Any change under a `frappe/` path. Change the SDK's `pulsar/` instead. Deleting a `frappe/` file is allowed, so code that `pulsar/` already covers can be removed. Adding, editing or renaming one still fails. Paths only named after Frappe (e.g. a skill about it) go in `frozen_allow`. | Ray 2026-12-06; deletions allowed Ray 2026-12-18 |
 | `no-aliases` | Comments that keep an old name: "backward compat", "deprecated alias", "kept for compat", old-name shims. Rename every caller and delete the old name. | Ray 2026-12-07 |
 | `rakazo-patches` | (sticks-server) a patch not in `series`, a `series` line with no file, duplicate numbers, a name not `NNNN-name.patch`, no format-patch header, a Subject not starting `Sticks:` (Apache-2.0 change notice) unless it has `Upstream: elie222/rakazo#N`, edits to upstream LICENSE/NOTICE, a new patch missing from `patches/CHANGES.md`. CI's Engine job proves the set still applies; the weekly sync flags patches upstream already has. | NOTICE, patches/README.md |
 | `template-manifest` | A new file under an SDK `templates/` folder with no `installs` entry whose `from` covers it. | sticks-web break, agent #1034/#1044 |
