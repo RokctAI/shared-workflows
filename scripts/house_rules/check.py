@@ -60,7 +60,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from sdk_validator import SPINNER_RE, uncovered_template_files  # noqa: E402  one implementation, shared with the SDK validator
+from sdk_validator import SPINNER_EXTS, SPINNER_RE, uncovered_template_files  # noqa: E402  one implementation, shared with the SDK validator
 from dataclasses import dataclass, field
 
 DEFAULTS = {
@@ -222,6 +222,8 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
             continue
         is_copy = match(path, cfg["copy_paths"])
         is_workflow = path.startswith(".github/workflows/")
+        # A test may name a spinner to prove that none shows.
+        is_test = path.endswith("_test.dart") or re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[jt]sx?$", path)
         for n, text in lines:
             where = f"{path}:{n}"
             if on("secrets"):
@@ -241,12 +243,11 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
                         r.fail("no-aliases", where, "keeps an old name / compatibility shim (NO ALIASES, Ray 2026-12-07).",
                                "Nothing is live: rename every caller and delete the old name in the same change.")
                         break
-            if on("no-spinners") and path.endswith((".dart", ".tsx", ".jsx")) and \
-                    SPINNER_RE.search(text) \
+            if on("no-spinners") and path.endswith(SPINNER_EXTS) and not is_test and SPINNER_RE.search(text) \
                     and not allowed(text, "no-spinners"):
                 r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
-                       "Use the shared shimmer instead: AppShimmer (core base/dart components/helper/shimmer.dart) "
-                       "shaped like the content that is loading.")
+                       "Show the shape of what is loading instead: Skeleton and SkeletonList in an app (core base/dart "
+                       "components/loading/skeleton.dart), components/ui/loading-shapes.tsx on the web (core base/nextjs).")
             if on("branding") and is_copy:
                 for pat, fix in BRANDING:
                     if re.search(pat, text, re.I if "bot" in pat else 0) and not allowed(text, "branding"):
