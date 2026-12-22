@@ -60,7 +60,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from sdk_validator import SPINNER_RE, uncovered_template_files  # noqa: E402  one implementation, shared with the SDK validator
+from sdk_validator import SPINNER_EXTS, SPINNER_RE, uncovered_template_files  # noqa: E402  one implementation, shared with the SDK validator
 from dataclasses import dataclass, field
 
 DEFAULTS = {
@@ -188,7 +188,7 @@ def allowed(line, rule):
     return re.search(r"house-rules:\s*allow\s+" + re.escape(rule), line) is not None
 
 
-def check(repo, base, head, pr_body, pr_title) -> Result:
+def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
     cfg = load_config(repo)
     off = set(cfg["disable"])
     r = Result()
@@ -203,9 +203,12 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
 
     for status, path, old in files:
         frozen = lambda x: x and match(x, cfg["frozen_paths"]) and not match(x, cfg["frozen_allow"])  # noqa: E731
-        if on("frozen-frappe") and (frozen(path) or frozen(old)):
+        # Deleting a frappe/ file is allowed: Frappe code is being removed where pulsar/ already
+        # covers it (Ray 2026-12-18). Adding, editing or renaming one still fails.
+        if on("frozen-frappe") and status != "D" and (frozen(path) or frozen(old)):
             r.fail("frozen-frappe", path, "changes a frappe/ path; Frappe is frozen (Ray 2026-12-06).",
-                   "Revert this file and make the change in the SDK's pulsar/ folder instead.")
+                   "Revert this file and make the change in the SDK's pulsar/ folder instead. "
+                   "Only deleting a frappe/ file is allowed.")
         if on("icons-in-shell") and cfg["app_shell"] and status in "AR" and match(path, ICON_GLOBS):
             r.fail("icons-in-shell", path, "adds an app icon to an app shell.",
                    "Delete it here. Icons live in the home SDK's templates/branding/ and are copied in by the installer.")
@@ -219,6 +222,8 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
             continue
         is_copy = match(path, cfg["copy_paths"])
         is_workflow = path.startswith(".github/workflows/")
+        # A test may name a spinner to prove that none shows.
+        is_test = path.endswith("_test.dart") or re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[jt]sx?$", path)
         for n, text in lines:
             where = f"{path}:{n}"
             if on("secrets"):
@@ -238,12 +243,11 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
                         r.fail("no-aliases", where, "keeps an old name / compatibility shim (NO ALIASES, Ray 2026-12-07).",
                                "Nothing is live: rename every caller and delete the old name in the same change.")
                         break
-            if on("no-spinners") and path.endswith((".dart", ".tsx", ".jsx")) and \
-                    SPINNER_RE.search(text) \
+            if on("no-spinners") and path.endswith(SPINNER_EXTS) and not is_test and SPINNER_RE.search(text) \
                     and not allowed(text, "no-spinners"):
                 r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
-                       "Use the shared shimmer instead: AppShimmer (core base/dart components/helper/shimmer.dart) "
-                       "shaped like the content that is loading.")
+                       "Show the shape of what is loading instead: Skeleton and SkeletonList in an app (core base/dart "
+                       "components/loading/skeleton.dart), components/ui/loading-shapes.tsx on the web (core base/nextjs).")
             if on("branding") and is_copy:
                 for pat, fix in BRANDING:
                     if re.search(pat, text, re.I if "bot" in pat else 0) and not allowed(text, "branding"):
@@ -257,8 +261,10 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
         check_patches(repo, base, head, files, cfg["patch_dir"], r)
     if on("template-manifest") and cfg["manifests"]:
         check_manifests(repo, head, files, cfg["manifests"], r)
+    if on("sdk-di-class"):
+        check_sdk_di_class(repo, head, files, r)
     if on("render-reference") and cfg["ui_paths"] and pr_body is not None:
-        check_ui_proof(repo, base, head, files, pr_body, cfg, r)
+        check_ui_proof(repo, base, head, files, pr_body, cfg, r, pr_artifacts)
     if on("pr-format") and pr_body is not None and cfg["require_pr_body"]:
         if len(pr_body.strip()) < 40:
             r.fail("pr-format", "PR body", "is empty or too short.",
@@ -275,6 +281,7 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 RENDER_STAMP = b"rokct-render"
+UI_EXEMPT = "Nothing to see? Write 'no visible change' in the PR body, or 'removal only' for a removal."
 
 
 def _ui_kind(path, cfg):
@@ -309,14 +316,21 @@ def _fetch(url):
         return None
 
 
-def check_ui_proof(repo, base, head, files, body, cfg, r: Result):
+def has_renders_artifact(artifacts):
+    """The PR's Artifacts tab holds a `renders` page with a picture in it (agent repo's pr_artifact.py).
+    Renders go there and in the project folder, not in the repo (Ray 2026-12-19). The page keeps
+    small JPEG copies, so the render tool's stamp cannot be checked on them."""
+    return any(a.get("name") == "renders" and "data:image/" in (a.get("body") or "") for a in artifacts)
+
+
+def check_ui_proof(repo, base, head, files, body, cfg, r: Result, artifacts=()):
     kinds = {}
     for s_, p, _ in files:
         if s_ != "D":
             k = _ui_kind(p, cfg)
             if k:
                 kinds.setdefault(k, p)
-    if not kinds or re.search(r"no visible change|removal only", body, re.I):
+    if not kinds or re.search(r"no visible change|removal only", body, re.I) or has_renders_artifact(artifacts):
         return
     images = []  # (name, bytes)
     for s_, p, _ in files:
@@ -336,13 +350,13 @@ def check_ui_proof(repo, base, head, files, body, cfg, r: Result):
         if not any(RENDER_STAMP in b for _, b in real):
             r.fail("render-reference", kinds["render"],
                    "changes app UI but the PR carries no render made by the render tool.",
-                   "Make the render with RokctAI/shared-workflows scripts/render (render.py frame ...), then add the PNG "
-                   "to the PR or link it in the body. Removals: write 'removal only'.")
+                   "Make the render with RokctAI/shared-workflows scripts/render (render.py frame ...), then attach it "
+                   "to the PR's Artifacts tab as `renders` (agent repo .rokct/tools/pr_artifact.py). " + UI_EXEMPT)
     if "screenshot" in kinds and not real:
         r.fail("render-reference", kinds["screenshot"],
                "changes web UI but the PR carries no screenshot (a real image file, not a mention).",
-               "Screenshot the built page, add the image to the PR or link it in the body. "
-               "Removals: write 'removal only'.")
+               "Screenshot the built page and attach it to the PR's Artifacts tab as `renders` "
+               "(agent repo .rokct/tools/pr_artifact.py). " + UI_EXEMPT)
 
 
 def check_patches(repo, base, head, files, pdir, r: Result):
@@ -416,6 +430,60 @@ def check_manifests(repo, head, files, globs, r: Result):
                    f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
 
 
+def check_sdk_di_class(repo, head, files, r: Result):
+    """Every Dart SDK a PR touches exports <Name>SdkDependencies with a static register().
+
+    The composer writes `<Name>SdkDependencies.register(GetIt.instance)` into main.dart for every SDK an app
+    composes, importing only lib/<sdk>.dart, so an SDK without it breaks the app at release, not at its own PR."""
+    def show(path):
+        try:
+            return git(repo, "show", f"{head}:{path}")
+        except subprocess.CalledProcessError:
+            return None
+
+    tree = set(git(repo, "ls-tree", "-r", "--name-only", head).splitlines())
+    touched = set()
+    for _, path, _ in files:
+        d = "" if path.startswith(".rokct/") else os.path.dirname(path)  # .rokct/cache/ holds composed copies
+        while d:
+            if f"{d}/pubspec.yaml" in tree and f"{d}/manifest.json" in tree:
+                touched.add(d)
+                break
+            d = os.path.dirname(d)
+    for d in sorted(touched):
+        m = re.search(r"^name:\s*['\"]?(\w+_sdk)\b", show(f"{d}/pubspec.yaml") or "", re.M)
+        barrel = f"{d}/lib/{m.group(1)}.dart" if m else None
+        if not barrel or barrel not in tree:
+            continue
+        sdk = m.group(1)
+        cls = "".join(part.capitalize() for part in sdk.split("_")) + "Dependencies"
+        # The barrel, and every file of this SDK it exports, directly or through another export.
+        todo, seen, found = [barrel], set(), False
+        while todo and not found:
+            f = todo.pop()
+            if f in seen or f not in tree:
+                continue
+            seen.add(f)
+            text = re.sub(r"^\s*//.*$", "", show(f) or "", flags=re.M)
+            cm = re.search(r"\bclass\s+" + cls + r"\b(.*)", text, re.S)
+            found = bool(cm and re.search(r"\bstatic\s+[\w<>?]+\s+register\s*\(", cm.group(1)))
+            for uri, combinators in re.findall(r"^\s*export\s+['\"]([^'\"]+)['\"]([^;]*);", text, re.M):
+                show_only = re.search(r"\bshow\b([^;]*)", combinators)
+                hidden = re.search(r"\bhide\b([^;]*)", combinators)
+                if (show_only and not re.search(rf"\b{cls}\b", show_only.group(1))) or \
+                        (hidden and re.search(rf"\b{cls}\b", hidden.group(1))):
+                    continue
+                if uri.startswith(f"package:{sdk}/"):
+                    todo.append(f"{d}/lib/{uri.split('/', 1)[1]}")
+                elif ":" not in uri:
+                    todo.append(os.path.normpath(os.path.join(os.path.dirname(f), uri)))
+        if not found:
+            r.fail("sdk-di-class", barrel, f"does not export {cls} with a static register(). Every app that composes "
+                   f"{sdk} would stop building with \"Undefined name '{cls}'\".",
+                   f"Add `class {cls} {{ static void register(GetIt getIt) {{}} }}` in lib/src/, export it from "
+                   f"lib/{sdk}.dart and list get_it in pubspec.yaml (as pay's erp/dart does). It may stay empty.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=".")
@@ -423,10 +491,12 @@ def main():
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--pr-body-file")
     ap.add_argument("--pr-title")
+    ap.add_argument("--pr-artifacts-file", help="JSON from GET /repos/OWNER/REPO/pulls/N/artifacts")
     a = ap.parse_args()
     body = open(a.pr_body_file).read() if a.pr_body_file else None
+    artifacts = json.load(open(a.pr_artifacts_file)) if a.pr_artifacts_file else []
     try:
-        res = check(a.repo, a.base, a.head, body, a.pr_title)
+        res = check(a.repo, a.base, a.head, body, a.pr_title, artifacts)
     except subprocess.CalledProcessError as e:
         print(f"House rules: could not compare {a.base}...{a.head}: {e.stderr.strip()}\n"
               "    How to fix: fetch more history (e.g. git fetch --depth=200 origin main) and run again.")

@@ -60,9 +60,57 @@ class T(unittest.TestCase):
     def test_frappe(self):
         self.assertEqual(self.rules({}, {"lms/frappe/a.py": "x\n"}), ["frozen-frappe"])
 
+    def frappe_change(self, change):
+        """A repo whose base holds lms/frappe/a.py; change(d) makes the PR commit."""
+        d = tempfile.mkdtemp()
+        sh(d, "init", "-q", "-b", "main"); sh(d, "config", "user.email", "t@t"); sh(d, "config", "user.name", "t")
+        os.makedirs(f"{d}/lms/frappe")
+        open(f"{d}/lms/frappe/a.py", "w").write("def a():\n    return 1\n")
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "base"); sh(d, "checkout", "-qb", "pr")
+        change(d)
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "pr")
+        return sorted({f[0] for f in check.check(d, "main", "pr", None, None).failures})
+
+    def test_frappe_delete_allowed(self):
+        self.assertEqual(self.frappe_change(lambda d: os.remove(f"{d}/lms/frappe/a.py")), [])
+
+    def test_frappe_edit_and_rename_still_fail(self):
+        self.assertEqual(self.frappe_change(lambda d: open(f"{d}/lms/frappe/a.py", "a").write("x = 2\n")),
+                         ["frozen-frappe"])
+        def move(d):
+            os.makedirs(f"{d}/lms/pulsar"); os.rename(f"{d}/lms/frappe/a.py", f"{d}/lms/pulsar/a.py")
+        self.assertEqual(self.frappe_change(move), ["frozen-frappe"])
+
     def test_spinners(self):
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const CircularProgressIndicator();\n"}), ["no-spinners"])
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const AppShimmer();\n"}), [])
+
+    def test_spinners_on_the_web(self):
+        for name, line in {
+            "app/a.tsx": '<RiLoader4Line className="size-4 animate-spin" />',
+            "app/b.tsx": "<LoaderCircle />",
+            "app/c.tsx": "<Loader />",
+            "www/a.html": '<div class="spinner-border" role="status">',
+            "www/b.html": '<i class="fa fa-spin"></i>',
+            "app/a.css": "@keyframes spin { to { transform: rotate(360deg); } }",
+            "app/b.scss": "  animation: spin 1s linear infinite;",
+        }.items():
+            self.assertEqual(self.rules({}, {name: line + "\n"}), ["no-spinners"], name)
+        for name, line in {
+            "app/a.tsx": '<Skeleton className="h-9 w-40" />',
+            "app/a.css": "  animation: loading-shimmer 1.5s linear infinite;",
+            "app/b.tsx": "import { TableLoading } from '@/components/ui/loading-shapes'",
+            "docs/a.md": "never a CircularProgressIndicator",
+        }.items():
+            self.assertEqual(self.rules({}, {name: line + "\n"}), [], name)
+
+    def test_a_test_may_look_for_a_spinner(self):
+        line = "expect(find.byType(CircularProgressIndicator), findsNothing);\n"
+        self.assertEqual(self.rules({}, {"lms/dart/test/a_test.dart": line}), [])
+
+    def test_a_marked_spinner_is_allowed(self):
+        line = "CircularProgressIndicator(), // house-rules: allow no-spinners (inside a pressed button)\n"
+        self.assertEqual(self.rules({}, {"lib/a.dart": line}), [])
 
     def test_frozen_allow(self):
         self.assertEqual(self.rules({"frozen_allow": ["skills/.rok/frappe/**"]}, {"skills/.rok/frappe/a.py": "x\n"}), [])
@@ -91,6 +139,29 @@ class T(unittest.TestCase):
         files = {"sdk/nextjs/manifest.json": json.dumps(m), "sdk/nextjs/templates/app/a/ok.ts": "x\n",
                  "sdk/nextjs/templates/app/b/missing.ts": "x\n"}
         self.assertEqual(self.rules({"manifests": ["*/nextjs/manifest.json"]}, files), ["template-manifest"])
+
+    def test_sdk_di_class(self):
+        cls = "class ErpSdkDependencies {\n  static void register(GetIt getIt) {}\n}\n"
+
+        def sdk(barrel, **more):
+            return {"erp/dart/pubspec.yaml": "name: erp_sdk\n", "erp/dart/manifest.json": "{}",
+                    "erp/dart/lib/erp_sdk.dart": barrel, **more}
+
+        di = {"erp/dart/lib/src/di/erp_di.dart": cls}
+        ok = [sdk(cls), sdk("export 'src/di/erp_di.dart';\n", **di),
+              sdk("export 'package:erp_sdk/src/di/erp_di.dart' show ErpSdkDependencies;\n", **di),
+              sdk("export 'src/all.dart';\n", **{"erp/dart/lib/src/all.dart": "export 'di/erp_di.dart';\n"}, **di)]
+        for files in ok:
+            self.assertEqual(self.rules({}, files), [], files["erp/dart/lib/erp_sdk.dart"])
+        bad = [sdk("export 'src/a.dart';\n"), sdk("// export 'src/di/erp_di.dart';\n", **di), sdk("library;\n", **di),
+               sdk("export 'src/di/erp_di.dart' hide ErpSdkDependencies;\n", **di),
+               sdk("class ErpDependencies {\n  static void register(GetIt getIt) {}\n}\n"),
+               sdk("class ErpSdkDependencies {}\n")]
+        for files in bad:
+            self.assertEqual(self.rules({}, files), ["sdk-di-class"], files["erp/dart/lib/erp_sdk.dart"])
+        # Not an SDK: a composed copy in an app's cache, and a package with another name.
+        self.assertEqual(self.rules({}, {f".rokct/cache/{k}": v for k, v in sdk("library;\n").items()}), [])
+        self.assertEqual(self.rules({}, {**sdk("library;\n"), "erp/dart/pubspec.yaml": "name: erp_app\n"}), [])
 
     def test_render(self):
         import base64

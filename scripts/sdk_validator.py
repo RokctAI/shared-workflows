@@ -845,7 +845,12 @@ def find_non_remix_icons(text):
 # house rules (scripts/house_rules/check.py, rule no-spinners), which uses this pattern.
 SPINNER_RE = re.compile(
     r"\b(?:CircularProgressIndicator|LinearProgressIndicator|RefreshProgressIndicator|"
-    r"CupertinoActivityIndicator|SpinKit\w+|Spinner)\b|animate-spin|<Loader2?\b")
+    r"CupertinoActivityIndicator|SpinKit\w+|LoadingAnimationWidget|Spinner)\b"
+    r"|\banimate-spin\b|\bfa-spin\b|\bspinner-(?:border|grow)\b"
+    r"|<(?:Loader\w*|RiLoader\w*|LoadingSpinner)\b|\bri-loader\w*|\bLoader(?:2|Circle|Pinwheel)\b"
+    r"|@(?:-webkit-)?keyframes\s+[\w-]*spin\w*|\banimation(?:-name)?:\s*[\w-]*spin\b")
+# Where a loading spinner can be written: app code, web pages, their styles and plain HTML.
+SPINNER_EXTS = (".dart", ".tsx", ".jsx", ".vue", ".svelte", ".html", ".css", ".scss", ".less")
 
 
 def collect_non_remix_icons(base, rel_to=None, subdirs=None):

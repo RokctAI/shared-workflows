@@ -20,6 +20,14 @@
 
 import ast
 import os
+import re
+
+# An nginx config has directives like these. Files that only match on their name or a .conf
+# extension (a journald config, a Python or YAML file with "nginx" in its path) do not.
+NGINX_DIRECTIVE = re.compile(
+    r"^\s*(server|location|http|upstream|events)\b[^\n]*\{|^\s*(listen|add_header|proxy_pass)\s",
+    re.MULTILINE,
+)
 from compliance.base import register_ast_assign, register_file_checker
 
 @register_ast_assign
@@ -183,6 +191,8 @@ def check_layer4_5_file_safety(filepath):
         try:
             with open(filepath, "r", encoding="utf-8") as f:
                 content = f.read()
+            if not NGINX_DIRECTIVE.search(content):
+                return errors
             if "x-frame-options" not in content.lower():
                 errors.append({
                     "line": 1,
