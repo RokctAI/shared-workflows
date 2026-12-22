@@ -85,6 +85,33 @@ class T(unittest.TestCase):
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const CircularProgressIndicator();\n"}), ["no-spinners"])
         self.assertEqual(self.rules({}, {"lib/a.dart": "return const AppShimmer();\n"}), [])
 
+    def test_spinners_on_the_web(self):
+        for name, line in {
+            "app/a.tsx": '<RiLoader4Line className="size-4 animate-spin" />',
+            "app/b.tsx": "<LoaderCircle />",
+            "app/c.tsx": "<Loader />",
+            "www/a.html": '<div class="spinner-border" role="status">',
+            "www/b.html": '<i class="fa fa-spin"></i>',
+            "app/a.css": "@keyframes spin { to { transform: rotate(360deg); } }",
+            "app/b.scss": "  animation: spin 1s linear infinite;",
+        }.items():
+            self.assertEqual(self.rules({}, {name: line + "\n"}), ["no-spinners"], name)
+        for name, line in {
+            "app/a.tsx": '<Skeleton className="h-9 w-40" />',
+            "app/a.css": "  animation: loading-shimmer 1.5s linear infinite;",
+            "app/b.tsx": "import { TableLoading } from '@/components/ui/loading-shapes'",
+            "docs/a.md": "never a CircularProgressIndicator",
+        }.items():
+            self.assertEqual(self.rules({}, {name: line + "\n"}), [], name)
+
+    def test_a_test_may_look_for_a_spinner(self):
+        line = "expect(find.byType(CircularProgressIndicator), findsNothing);\n"
+        self.assertEqual(self.rules({}, {"lms/dart/test/a_test.dart": line}), [])
+
+    def test_a_marked_spinner_is_allowed(self):
+        line = "CircularProgressIndicator(), // house-rules: allow no-spinners (inside a pressed button)\n"
+        self.assertEqual(self.rules({}, {"lib/a.dart": line}), [])
+
     def test_frozen_allow(self):
         self.assertEqual(self.rules({"frozen_allow": ["skills/.rok/frappe/**"]}, {"skills/.rok/frappe/a.py": "x\n"}), [])
 
