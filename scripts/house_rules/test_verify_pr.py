@@ -35,7 +35,7 @@ def sh(repo, *a):
 
 
 class T(unittest.TestCase):
-    def verify(self, files, sha=None, base_commits=1):
+    def verify(self, files, sha=None, base_commits=1, artifacts=()):
         """Open PR 7 with `files` on a branch off main, then run verify_pr.sh on it."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -58,7 +58,12 @@ class T(unittest.TestCase):
         with open(f"{tmp.name}/pr.json", "w") as f:
             json.dump({"base": {"ref": "main"}, "head": {"sha": sha or head}, "title": "feat: a demo change", "body": BODY}, f)
         with open(f"{bin_}/gh", "w") as f:
-            f.write(f'#!/bin/sh\n[ "$1" = api ] && cat "{tmp.name}/pr.json"\n')
+            f.write('#!/bin/sh\ncase "$1 $2" in\n'
+                    f'"api repos/RokctAI/demo/pulls/7") cat "{tmp.name}/pr.json" ;;\n'
+                    f'"api repos/RokctAI/demo/pulls/7/artifacts") cat "{tmp.name}/artifacts.json" ;;\n'
+                    '*) exit 1 ;;\nesac\n')
+        with open(f"{tmp.name}/artifacts.json", "w") as f:
+            json.dump(list(artifacts), f)
         os.chmod(f"{bin_}/gh", 0o755)
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
                "GIT_CONFIG_KEY_0": f"url.file://{tmp.name}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
@@ -80,6 +85,16 @@ class T(unittest.TestCase):
         code, out = self.verify({"lms/frappe/a.py": "x = 1\n"}, base_commits=210)
         self.assertEqual(code, 1, out)
         self.assertIn("[frozen-frappe]", out)
+
+    def test_screen_change_needs_a_picture_on_the_pr(self):
+        files = {".rokct/house-rules.json": '{"ui_paths": {"ui/**": "render"}}', "ui/a.dart": "x\n"}
+        code, out = self.verify(files)
+        self.assertEqual(code, 1, out)
+        self.assertIn("[render-reference]", out)
+        code, out = self.verify(files, artifacts=[{"name": "test-results", "body": "<pre>12 passed</pre>"}])
+        self.assertEqual(code, 1, out)
+        code, out = self.verify(files, artifacts=[{"name": "renders", "body": "<img src='data:image/jpeg;base64,x'>"}])
+        self.assertEqual(code, 0, out)
 
     def test_wrong_commit_is_never_all_clear(self):
         code, out = self.verify({"lms/pulsar/a.py": "x = 1\n"}, sha="0" * 40)

@@ -48,6 +48,8 @@ HEAD_SHA="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["head
 BASE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base"]["ref"])' "$WORK/pr.json")"
 python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["body"] or "")' "$WORK/pr.json" >"$WORK/body.md"
 TITLE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["title"])' "$WORK/pr.json")"
+# The PR's Artifacts tab (a GitHub preview): a `renders` page there is the proof for a screen change.
+gh api "repos/$REPO/pulls/$PR/artifacts" >"$WORK/artifacts.json" 2>/dev/null || echo '[]' >"$WORK/artifacts.json"
 git init -q "$WORK/r"
 git -C "$WORK/r" remote add origin "https://github.com/$REPO"
 # Name each ref. A plain `fetch origin main pull/N/head` leaves FETCH_HEAD on main, so main was
@@ -65,4 +67,4 @@ if [ "$GOT" != "$HEAD_SHA" ]; then
 fi
 echo "House rules: checking $REPO#$PR at ${HEAD_SHA:0:8}, $(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | wc -l) changed file(s)."
 GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null || true)}" python3 "$HERE/check.py" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
-  --pr-body-file "$WORK/body.md" --pr-title "$TITLE"
+  --pr-body-file "$WORK/body.md" --pr-title "$TITLE" --pr-artifacts-file "$WORK/artifacts.json"
