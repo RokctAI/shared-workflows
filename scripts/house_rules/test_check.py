@@ -113,6 +113,29 @@ class T(unittest.TestCase):
                  "sdk/nextjs/templates/app/b/missing.ts": "x\n"}
         self.assertEqual(self.rules({"manifests": ["*/nextjs/manifest.json"]}, files), ["template-manifest"])
 
+    def test_sdk_di_class(self):
+        cls = "class ErpSdkDependencies {\n  static void register(GetIt getIt) {}\n}\n"
+
+        def sdk(barrel, **more):
+            return {"erp/dart/pubspec.yaml": "name: erp_sdk\n", "erp/dart/manifest.json": "{}",
+                    "erp/dart/lib/erp_sdk.dart": barrel, **more}
+
+        di = {"erp/dart/lib/src/di/erp_di.dart": cls}
+        ok = [sdk(cls), sdk("export 'src/di/erp_di.dart';\n", **di),
+              sdk("export 'package:erp_sdk/src/di/erp_di.dart' show ErpSdkDependencies;\n", **di),
+              sdk("export 'src/all.dart';\n", **{"erp/dart/lib/src/all.dart": "export 'di/erp_di.dart';\n"}, **di)]
+        for files in ok:
+            self.assertEqual(self.rules({}, files), [], files["erp/dart/lib/erp_sdk.dart"])
+        bad = [sdk("export 'src/a.dart';\n"), sdk("// export 'src/di/erp_di.dart';\n", **di), sdk("library;\n", **di),
+               sdk("export 'src/di/erp_di.dart' hide ErpSdkDependencies;\n", **di),
+               sdk("class ErpDependencies {\n  static void register(GetIt getIt) {}\n}\n"),
+               sdk("class ErpSdkDependencies {}\n")]
+        for files in bad:
+            self.assertEqual(self.rules({}, files), ["sdk-di-class"], files["erp/dart/lib/erp_sdk.dart"])
+        # Not an SDK: a composed copy in an app's cache, and a package with another name.
+        self.assertEqual(self.rules({}, {f".rokct/cache/{k}": v for k, v in sdk("library;\n").items()}), [])
+        self.assertEqual(self.rules({}, {**sdk("library;\n"), "erp/dart/pubspec.yaml": "name: erp_app\n"}), [])
+
     def test_render(self):
         import base64
         png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
