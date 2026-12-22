@@ -1,0 +1,1 @@
+A deliberate break: nothing may be added under a frappe folder.
