@@ -1,0 +1,91 @@
+# Copyright (c) 2026 ROKCT INTELLIGENCE (PTY) LTD
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+# Structured failure record for consumer build / verify / emulator jobs.
+"""Tests for verify_pr.sh: python3 -m unittest scripts/house_rules/test_verify_pr.py
+
+Runs the real script against a local repo laid out like GitHub (main + refs/pull/N/head). Only
+`gh api` is faked, and git is told to read the local repo in place of github.com. No network.
+"""
+import json, os, subprocess, tempfile, unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_pr.sh")
+BODY = "Says what changed, why, and how it was tested."
+
+
+def sh(repo, *a):
+    return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class T(unittest.TestCase):
+    def verify(self, files, sha=None, base_commits=1):
+        """Open PR 7 with `files` on a branch off main, then run verify_pr.sh on it."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = f"{tmp.name}/hub/RokctAI/demo"
+        os.makedirs(d)
+        sh(d, "init", "-q", "-b", "main"); sh(d, "config", "user.email", "t@t"); sh(d, "config", "user.name", "t")
+        open(f"{d}/x", "w").write("x\n"); sh(d, "add", "-A"); sh(d, "commit", "-qm", "base")
+        sh(d, "checkout", "-qb", "pr")
+        for p, t in files.items():
+            os.makedirs(os.path.dirname(f"{d}/{p}") or d, exist_ok=True); open(f"{d}/{p}", "w").write(t)
+        sh(d, "add", "-A"); sh(d, "commit", "-qm", "pr")
+        head = sh(d, "rev-parse", "HEAD")
+        sh(d, "update-ref", "refs/pull/7/head", head); sh(d, "checkout", "-q", "main"); sh(d, "branch", "-qD", "pr")
+        # main moves on after the PR was opened (fast-import: one git call for all the commits)
+        later = "".join(f"commit refs/heads/main\ncommitter t <t@t> {2000000000 + i} +0000\ndata 1\nx\n"
+                        + ("from refs/heads/main^0\n" if i == 0 else "") for i in range(base_commits))
+        subprocess.run(["git", "-C", d, "fast-import", "--quiet"], input=later, text=True, check=True)
+        bin_ = f"{tmp.name}/bin"
+        os.makedirs(bin_)
+        with open(f"{tmp.name}/pr.json", "w") as f:
+            json.dump({"base": {"ref": "main"}, "head": {"sha": sha or head}, "title": "feat: a demo change", "body": BODY}, f)
+        with open(f"{bin_}/gh", "w") as f:
+            f.write(f'#!/bin/sh\n[ "$1" = api ] && cat "{tmp.name}/pr.json"\n')
+        os.chmod(f"{bin_}/gh", 0o755)
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": f"url.file://{tmp.name}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
+        r = subprocess.run(["bash", SCRIPT, "RokctAI/demo", "7"], env=env, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_broken_rule_is_rejected(self):
+        code, out = self.verify({"lms/frappe/a.py": "x = 1\n"})
+        self.assertEqual(code, 1, out)
+        self.assertIn("[frozen-frappe] lms/frappe/a.py", out)
+
+    def test_clean_pr_passes(self):
+        code, out = self.verify({"lms/pulsar/a.py": "x = 1\n"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 changed file(s)", out)
+        self.assertIn("all clear", out)
+
+    def test_long_history_since_the_branch_is_still_checked(self):
+        code, out = self.verify({"lms/frappe/a.py": "x = 1\n"}, base_commits=210)
+        self.assertEqual(code, 1, out)
+        self.assertIn("[frozen-frappe]", out)
+
+    def test_wrong_commit_is_never_all_clear(self):
+        code, out = self.verify({"lms/pulsar/a.py": "x = 1\n"}, sha="0" * 40)
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("all clear", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -35,7 +35,8 @@
 #       [--out file.md]
 # Verifier's pre-merge gate. Run before EVERY merge, on any repo (private ones too: no Actions minutes).
 #   bash verify_pr.sh RokctAI/agent 1190
-# Exit 0 = merge allowed; 1 = rejected (tell the PR's thread the printed how-to-fix lines).
+# Exit 0 = merge allowed; 1 = rejected (tell the PR's thread the printed how-to-fix lines);
+# anything else = the PR could not be checked, so do not merge.
 set -euo pipefail
 REPO="$1"
 PR="$2"
@@ -43,12 +44,25 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 gh api "repos/$REPO/pulls/$PR" >"$WORK/pr.json"
+HEAD_SHA="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["head"]["sha"])' "$WORK/pr.json")"
 BASE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base"]["ref"])' "$WORK/pr.json")"
 python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["body"] or "")' "$WORK/pr.json" >"$WORK/body.md"
 TITLE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["title"])' "$WORK/pr.json")"
 git init -q "$WORK/r"
 git -C "$WORK/r" remote add origin "https://github.com/$REPO"
-git -C "$WORK/r" fetch -q --depth=200 origin "$BASE" "pull/$PR/head"
-git -C "$WORK/r" checkout -q FETCH_HEAD
-GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null)}" python3 "$HERE/check.py" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
+# Name each ref. A plain `fetch origin main pull/N/head` leaves FETCH_HEAD on main, so main was
+# checked against itself and every PR came out "all clear" (agent queue item 345).
+git -C "$WORK/r" fetch -q --depth=200 origin \
+  "+refs/heads/$BASE:refs/remotes/origin/$BASE" "+refs/pull/$PR/head:refs/remotes/pr/head"
+if ! git -C "$WORK/r" merge-base "origin/$BASE" pr/head >/dev/null; then
+  git -C "$WORK/r" fetch -q --unshallow origin
+fi
+git -C "$WORK/r" checkout -q pr/head
+GOT="$(git -C "$WORK/r" rev-parse HEAD)"
+if [ "$GOT" != "$HEAD_SHA" ]; then
+  echo "House rules: checked out $GOT, but PR #$PR is at $HEAD_SHA. Nothing was checked; run again."
+  exit 2
+fi
+echo "House rules: checking $REPO#$PR at ${HEAD_SHA:0:8}, $(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | wc -l) changed file(s)."
+GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null || true)}" python3 "$HERE/check.py" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
   --pr-body-file "$WORK/body.md" --pr-title "$TITLE"
