@@ -21,7 +21,7 @@ Where it runs:
 | `secrets` | Real-looking keys/tokens/private keys in code. | |
 | `new-secret` | A workflow using a secret not in `allowed_secrets` (default MONOREPO_PAT, GITHUB_TOKEN). Use MONOREPO_PAT for GitHub. | Ray 2026-12-07 |
 | `icons-in-shell` | (repos with `"app_shell": true`) app icon files added to the shell. Icons live in the home SDK's `templates/branding/`. | Ray 2026-12-04 |
-| `render-reference` | A PR touching `ui_paths` must carry real proof of the changed UI: an image file added in the PR or linked in its body (not just a mention). `render` paths (Flutter app UI) need a PNG made by the render tool (`scripts/render`, `render.py frame`, which stamps it); `screenshot` paths (sites, Frappe-style/Pulsar web pages) need a screenshot of the built page. Exempt: "removal only" / "no visible change" in the body. | Ray 2026-12-12 |
+| `render-reference` | A PR touching `ui_paths` must carry real proof of the changed UI: a `renders` page on the PR's Artifacts tab (read by `verify_pr.sh`), or an image file added in the PR or linked in its body (not just a mention). `render` paths (Flutter app UI) need a PNG made by the render tool (`scripts/render`, `render.py frame`, which stamps it); `screenshot` paths (sites, Frappe-style/Pulsar web pages) need a screenshot of the built page. Exempt: "removal only" / "no visible change" in the body. | Ray 2026-12-12; Artifacts tab Ray 2026-12-19 |
 | `pr-format` | Empty/too-short PR body, a title like "Update", or (with `"conventional_title": true`) a title without a `feat:`/`fix(scope):` type. | |
 
 ## Per-repo settings: `.rokct/house-rules.json`

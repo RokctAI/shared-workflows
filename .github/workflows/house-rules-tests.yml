@@ -1,0 +1,25 @@
+# Copyright 2024 ROKCT INTELLIGENCE (PTY) LTD
+
+name: House Rules Tests
+
+# Runs the house rules' own tests, so a check that stops checking is caught here.
+on:
+  pull_request:
+    paths:
+      - 'scripts/house_rules/**'
+      - 'scripts/sdk_validator.py'
+      - '.github/workflows/house-rules-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: House rules tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest scripts/house_rules/test_check.py scripts/house_rules/test_verify_pr.py

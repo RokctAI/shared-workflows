@@ -188,7 +188,7 @@ def allowed(line, rule):
     return re.search(r"house-rules:\s*allow\s+" + re.escape(rule), line) is not None
 
 
-def check(repo, base, head, pr_body, pr_title) -> Result:
+def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
     cfg = load_config(repo)
     off = set(cfg["disable"])
     r = Result()
@@ -261,7 +261,7 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
     if on("template-manifest") and cfg["manifests"]:
         check_manifests(repo, head, files, cfg["manifests"], r)
     if on("render-reference") and cfg["ui_paths"] and pr_body is not None:
-        check_ui_proof(repo, base, head, files, pr_body, cfg, r)
+        check_ui_proof(repo, base, head, files, pr_body, cfg, r, pr_artifacts)
     if on("pr-format") and pr_body is not None and cfg["require_pr_body"]:
         if len(pr_body.strip()) < 40:
             r.fail("pr-format", "PR body", "is empty or too short.",
@@ -278,6 +278,7 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 RENDER_STAMP = b"rokct-render"
+UI_EXEMPT = "Nothing to see? Write 'no visible change' in the PR body, or 'removal only' for a removal."
 
 
 def _ui_kind(path, cfg):
@@ -312,14 +313,21 @@ def _fetch(url):
         return None
 
 
-def check_ui_proof(repo, base, head, files, body, cfg, r: Result):
+def has_renders_artifact(artifacts):
+    """The PR's Artifacts tab holds a `renders` page with a picture in it (agent repo's pr_artifact.py).
+    Renders go there and in the project folder, not in the repo (Ray 2026-12-19). The page keeps
+    small JPEG copies, so the render tool's stamp cannot be checked on them."""
+    return any(a.get("name") == "renders" and "data:image/" in (a.get("body") or "") for a in artifacts)
+
+
+def check_ui_proof(repo, base, head, files, body, cfg, r: Result, artifacts=()):
     kinds = {}
     for s_, p, _ in files:
         if s_ != "D":
             k = _ui_kind(p, cfg)
             if k:
                 kinds.setdefault(k, p)
-    if not kinds or re.search(r"no visible change|removal only", body, re.I):
+    if not kinds or re.search(r"no visible change|removal only", body, re.I) or has_renders_artifact(artifacts):
         return
     images = []  # (name, bytes)
     for s_, p, _ in files:
@@ -339,13 +347,13 @@ def check_ui_proof(repo, base, head, files, body, cfg, r: Result):
         if not any(RENDER_STAMP in b for _, b in real):
             r.fail("render-reference", kinds["render"],
                    "changes app UI but the PR carries no render made by the render tool.",
-                   "Make the render with RokctAI/shared-workflows scripts/render (render.py frame ...), then add the PNG "
-                   "to the PR or link it in the body. Removals: write 'removal only'.")
+                   "Make the render with RokctAI/shared-workflows scripts/render (render.py frame ...), then attach it "
+                   "to the PR's Artifacts tab as `renders` (agent repo .rokct/tools/pr_artifact.py). " + UI_EXEMPT)
     if "screenshot" in kinds and not real:
         r.fail("render-reference", kinds["screenshot"],
                "changes web UI but the PR carries no screenshot (a real image file, not a mention).",
-               "Screenshot the built page, add the image to the PR or link it in the body. "
-               "Removals: write 'removal only'.")
+               "Screenshot the built page and attach it to the PR's Artifacts tab as `renders` "
+               "(agent repo .rokct/tools/pr_artifact.py). " + UI_EXEMPT)
 
 
 def check_patches(repo, base, head, files, pdir, r: Result):
@@ -426,10 +434,12 @@ def main():
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--pr-body-file")
     ap.add_argument("--pr-title")
+    ap.add_argument("--pr-artifacts-file", help="JSON from GET /repos/OWNER/REPO/pulls/N/artifacts")
     a = ap.parse_args()
     body = open(a.pr_body_file).read() if a.pr_body_file else None
+    artifacts = json.load(open(a.pr_artifacts_file)) if a.pr_artifacts_file else []
     try:
-        res = check(a.repo, a.base, a.head, body, a.pr_title)
+        res = check(a.repo, a.base, a.head, body, a.pr_title, artifacts)
     except subprocess.CalledProcessError as e:
         print(f"House rules: could not compare {a.base}...{a.head}: {e.stderr.strip()}\n"
               "    How to fix: fetch more history (e.g. git fetch --depth=200 origin main) and run again.")
