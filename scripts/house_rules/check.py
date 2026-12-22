@@ -260,6 +260,8 @@ def check(repo, base, head, pr_body, pr_title) -> Result:
         check_patches(repo, base, head, files, cfg["patch_dir"], r)
     if on("template-manifest") and cfg["manifests"]:
         check_manifests(repo, head, files, cfg["manifests"], r)
+    if on("sdk-di-class"):
+        check_sdk_di_class(repo, head, files, r)
     if on("render-reference") and cfg["ui_paths"] and pr_body is not None:
         check_ui_proof(repo, base, head, files, pr_body, cfg, r)
     if on("pr-format") and pr_body is not None and cfg["require_pr_body"]:
@@ -417,6 +419,60 @@ def check_manifests(repo, head, files, globs, r: Result):
             p = rels[rel]
             r.fail("template-manifest", p, f"is a new template file with no install entry in {mpath}.",
                    f"Add an installs entry whose 'from' covers {rel} (missing entries broke sticks-web).")
+
+
+def check_sdk_di_class(repo, head, files, r: Result):
+    """Every Dart SDK a PR touches exports <Name>SdkDependencies with a static register().
+
+    The composer writes `<Name>SdkDependencies.register(GetIt.instance)` into main.dart for every SDK an app
+    composes, importing only lib/<sdk>.dart, so an SDK without it breaks the app at release, not at its own PR."""
+    def show(path):
+        try:
+            return git(repo, "show", f"{head}:{path}")
+        except subprocess.CalledProcessError:
+            return None
+
+    tree = set(git(repo, "ls-tree", "-r", "--name-only", head).splitlines())
+    touched = set()
+    for _, path, _ in files:
+        d = "" if path.startswith(".rokct/") else os.path.dirname(path)  # .rokct/cache/ holds composed copies
+        while d:
+            if f"{d}/pubspec.yaml" in tree and f"{d}/manifest.json" in tree:
+                touched.add(d)
+                break
+            d = os.path.dirname(d)
+    for d in sorted(touched):
+        m = re.search(r"^name:\s*['\"]?(\w+_sdk)\b", show(f"{d}/pubspec.yaml") or "", re.M)
+        barrel = f"{d}/lib/{m.group(1)}.dart" if m else None
+        if not barrel or barrel not in tree:
+            continue
+        sdk = m.group(1)
+        cls = "".join(part.capitalize() for part in sdk.split("_")) + "Dependencies"
+        # The barrel, and every file of this SDK it exports, directly or through another export.
+        todo, seen, found = [barrel], set(), False
+        while todo and not found:
+            f = todo.pop()
+            if f in seen or f not in tree:
+                continue
+            seen.add(f)
+            text = re.sub(r"^\s*//.*$", "", show(f) or "", flags=re.M)
+            cm = re.search(r"\bclass\s+" + cls + r"\b(.*)", text, re.S)
+            found = bool(cm and re.search(r"\bstatic\s+[\w<>?]+\s+register\s*\(", cm.group(1)))
+            for uri, combinators in re.findall(r"^\s*export\s+['\"]([^'\"]+)['\"]([^;]*);", text, re.M):
+                show_only = re.search(r"\bshow\b([^;]*)", combinators)
+                hidden = re.search(r"\bhide\b([^;]*)", combinators)
+                if (show_only and not re.search(rf"\b{cls}\b", show_only.group(1))) or \
+                        (hidden and re.search(rf"\b{cls}\b", hidden.group(1))):
+                    continue
+                if uri.startswith(f"package:{sdk}/"):
+                    todo.append(f"{d}/lib/{uri.split('/', 1)[1]}")
+                elif ":" not in uri:
+                    todo.append(os.path.normpath(os.path.join(os.path.dirname(f), uri)))
+        if not found:
+            r.fail("sdk-di-class", barrel, f"does not export {cls} with a static register(). Every app that composes "
+                   f"{sdk} would stop building with \"Undefined name '{cls}'\".",
+                   f"Add `class {cls} {{ static void register(GetIt getIt) {{}} }}` in lib/src/, export it from "
+                   f"lib/{sdk}.dart and list get_it in pubspec.yaml (as pay's erp/dart does). It may stay empty.")
 
 
 def main():

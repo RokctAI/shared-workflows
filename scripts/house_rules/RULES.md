@@ -2,7 +2,8 @@
 
 Every PR, whoever opened it (a thread, Claude Duet, the Aider CI fixer, a Stick builder, a person),
 is checked against these rules. A broken rule rejects the PR with a how-to-fix line. Only the
-lines a PR adds are checked, so old code never blocks a new PR.
+lines a PR adds are checked, so old code never blocks a new PR (`sdk-di-class` looks at the whole
+SDK the PR touches).
 
 Where it runs:
 - **Public repos:** CI job "House rules" (reusable workflow `house-rules.yml`).
@@ -16,6 +17,7 @@ Where it runs:
 | `no-aliases` | Comments that keep an old name: "backward compat", "deprecated alias", "kept for compat", old-name shims. Rename every caller and delete the old name. | Ray 2026-12-07 |
 | `rakazo-patches` | (sticks-server) a patch not in `series`, a `series` line with no file, duplicate numbers, a name not `NNNN-name.patch`, no format-patch header, a Subject not starting `Sticks:` (Apache-2.0 change notice) unless it has `Upstream: elie222/rakazo#N`, edits to upstream LICENSE/NOTICE, a new patch missing from `patches/CHANGES.md`. CI's Engine job proves the set still applies; the weekly sync flags patches upstream already has. | NOTICE, patches/README.md |
 | `template-manifest` | A new file under an SDK `templates/` folder with no `installs` entry whose `from` covers it. | sticks-web break, agent #1034/#1044 |
+| `sdk-di-class` | A Dart SDK the PR touches (a folder with `pubspec.yaml` and `manifest.json`, named `<name>_sdk`) that does not export `<Name>SdkDependencies` with a static `register()`. The composer registers that class in the `main.dart` of every app that composes the SDK, so without it the app stops building. | Sticks 1.2.46 release break (erp_sdk, projects_sdk), queue item 301 |
 | `branding` | In product copy (arb, html, l10n/i18n, content, marketing, mdx, branding): "by ROKCT"/"made by ROKCT", "Sticks OS", calling a Stick a "bot", naming the engine (Rakazo, Hermes). | Ray 2026-12-04 |
 | `no-spinners` | New loading spinners (CircularProgressIndicator, LinearProgressIndicator, CupertinoActivityIndicator, SpinKit*, `animate-spin`, Loader) in app or web UI. Use the shared shimmer (`AppShimmer`, core `base/dart/.../components/helper/shimmer.dart`). Only added lines. | Ray: shimmers, never loading spinners |
 | `secrets` | Real-looking keys/tokens/private keys in code. | |
