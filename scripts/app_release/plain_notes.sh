@@ -55,11 +55,11 @@ tidy() {
 }
 
 case "${1:-}" in
-  notes) notes "${2:?the version tag}" ;;
-  short) short ;;
-  tidy) tidy ;;
-  *)
-    echo "usage: plain_notes.sh notes <tag> | short | tidy" >&2
-    exit 2
-    ;;
+notes) notes "${2:?the version tag}" ;;
+short) short ;;
+tidy) tidy ;;
+*)
+  echo "usage: plain_notes.sh notes <tag> | short | tidy" >&2
+  exit 2
+  ;;
 esac
