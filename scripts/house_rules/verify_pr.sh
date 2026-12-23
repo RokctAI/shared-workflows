@@ -76,8 +76,8 @@ NAME="$(python3 -c '
 import sys
 known = "agent commerce control core corporate designer hardware pay plugins productivity Users zones".split()
 print({r.lower(): r for r in known}.get(sys.argv[1].split("/")[-1].lower(), ""))' "$REPO")"
-if [ -z "$NAME" ] || [ "$BASE" != "main" ] \
-  || ! git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | grep -E '\.(dart|tsx?)$|(^|/)pulsar/|/missing_calls' >/dev/null; then
+ASKS="$(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | grep -cE '\.(dart|tsx?)$|(^|/)pulsar/|/missing_calls' || true)"
+if [ -z "$NAME" ] || [ "$BASE" != "main" ] || [ "$ASKS" = "0" ]; then
   exit 0
 fi
 if [ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("mergeable"))' "$WORK/pr.json")" = "False" ]; then
@@ -88,24 +88,8 @@ if ! gh api repos/RokctAI/The-Rokct-Protocol/contents/tools/sdk_tests/ask.py -H 
   echo "Calls: nothing was looked at. This needs access to RokctAI/The-Rokct-Protocol; add it and run again."
   exit 2
 fi
-# GitHub makes the merged code anew a moment after somebody asks for the PR. Until then it still stands on an older main.
-MERGED=""
-for _ in $(seq 10); do
-  git -C "$WORK/r" fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" "+refs/pull/$PR/merge:refs/remotes/pr/merge" 2>/dev/null || true
-  if [ "$(git -C "$WORK/r" rev-parse -q --verify pr/merge^1)" = "$(git -C "$WORK/r" rev-parse "origin/$BASE")" ] \
-    && [ "$(git -C "$WORK/r" rev-parse -q --verify pr/merge^2)" = "$HEAD_SHA" ]; then
-    MERGED="$(git -C "$WORK/r" rev-parse pr/merge)"
-    break
-  fi
-  sleep "${WAIT_FOR_MERGE:-3}"
-  gh api "repos/$REPO/pulls/$PR" >/dev/null || true
-done
-if [ -z "$MERGED" ]; then
-  echo "Calls: GitHub has no merged code for PR #$PR on today's $BASE yet, or it clashes. Nothing was looked at; run again."
-  exit 2
-fi
 echo "Calls: asking GitHub whether the server knows every call with this PR in ..."
-if python3 "$WORK/ask.py" --calls --ref "$NAME=$MERGED" >"$WORK/calls.txt" 2>&1; then
+if python3 "$WORK/ask.py" --calls --ref "$NAME=refs/pull/$PR/merge" >"$WORK/calls.txt" 2>&1; then
   cat "$WORK/calls.txt"
   exit 0
 fi

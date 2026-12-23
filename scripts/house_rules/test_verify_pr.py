@@ -35,7 +35,7 @@ def sh(repo, *a):
 
 
 class T(unittest.TestCase):
-    def verify(self, files, sha=None, base_commits=1, artifacts=(), repo="demo", calls=None, mergeable=True, base="main", merged="new"):
+    def verify(self, files, sha=None, base_commits=1, artifacts=(), repo="demo", calls=None, mergeable=True, base="main"):
         """Open PR 7 with `files` on a branch off main, then run verify_pr.sh on it."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -54,11 +54,6 @@ class T(unittest.TestCase):
         later = "".join(f"commit refs/heads/main\ncommitter t <t@t> {2000000000 + i} +0000\ndata 1\nx\n"
                         + ("from refs/heads/main^0\n" if i == 0 else "") for i in range(base_commits))
         subprocess.run(["git", "-C", d, "fast-import", "--quiet"], input=later, text=True, check=True)
-        # GitHub's own merge of the PR: on today's main, on an older one, or none at all
-        if merged:
-            onto = sh(d, "rev-parse", "main" if merged == "new" else "main~1")
-            self.merge = sh(d, "commit-tree", f"{head}^{{tree}}", "-p", onto, "-p", head, "-m", "merge")
-            sh(d, "update-ref", "refs/pull/7/merge", self.merge)
         bin_ = f"{tmp.name}/bin"
         os.makedirs(bin_)
         with open(f"{tmp.name}/pr.json", "w") as f:
@@ -75,7 +70,7 @@ class T(unittest.TestCase):
         with open(f"{tmp.name}/artifacts.json", "w") as f:
             json.dump(list(artifacts), f)
         os.chmod(f"{bin_}/gh", 0o755)
-        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1", "WAIT_FOR_MERGE": "0",
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
                "GIT_CONFIG_KEY_0": f"url.file://{tmp.name}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
         r = subprocess.run(["bash", SCRIPT, f"RokctAI/{repo}", "7"], env=env, capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr
@@ -111,7 +106,7 @@ class T(unittest.TestCase):
     def test_a_button_without_an_answer_is_rejected(self):
         code, out = self.verify(self.BUTTON, repo="Users", calls=("calls: failed, 9 calls named", 1))
         self.assertEqual(code, 1, out)
-        self.assertIn(f"--calls --ref Users={self.merge}", out)
+        self.assertIn("--calls --ref Users=refs/pull/7/merge", out)
         self.assertIn("[missing-call]", out)
 
     def test_calls_that_are_answered_pass(self):
@@ -124,11 +119,9 @@ class T(unittest.TestCase):
             with self.subTest(calls=calls):
                 code, out = self.verify(self.BUTTON, repo="Users", calls=calls)
                 self.assertEqual(code, 2, out)
-        for more in ({"mergeable": False}, {"merged": "old"}, {"merged": None}):
-            with self.subTest(more=more):
-                code, out = self.verify(self.BUTTON, repo="Users", calls=("calls: passed", 0), **more)
-                self.assertEqual(code, 2, out)
-                self.assertNotIn("calls: passed", out)
+        code, out = self.verify(self.BUTTON, repo="Users", calls=("calls: passed", 0), mergeable=False)
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("calls: passed", out)
 
     def test_notes_other_repos_and_stacked_prs_ask_nothing(self):
         for files, more in (({"a.md": "x\n"}, {"repo": "pay"}), (self.BUTTON, {}), (self.BUTTON, {"repo": "pay", "base": "other"})):
