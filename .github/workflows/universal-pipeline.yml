@@ -435,6 +435,7 @@ jobs:
       apps: ${{ github.event.repository.name }}
       refs: '{"${{ github.event.repository.name }}":"${{ github.sha }}"}'
       how: steps
+      strict: release
     secrets: inherit
 
   # 4. RELEASE
