@@ -104,6 +104,23 @@ class Settings(Folder):
     def test_no_settings_file(self):
         self.assertEqual(self.run_it()[0], 0)
 
+    def test_the_windows_build_keeps_the_same_names(self):
+        """It has its own few lines, because its command line has to stay short."""
+        self.put("lib/a.dart", "const a = String.fromEnvironment('BASE_URL');\nconst c = String.fromEnvironment('WS_SECRET');")
+        self.put(".rokct/cache/base/lib/b.dart", 'const b = bool.fromEnvironment(\r\n    "SHOW_FLAG",\r\n);\n'
+                 "const d = String.fromEnvironment(\n  'NEXT_LINE',\n), e = String.fromEnvironment('FACEBOOK_CLIENT_TOKEN');")
+        text = "BASE_URL=https://a.example/?x=1\nSHOW_FLAG=true\nNEXT_LINE=n\nWS_SECRET=VALUE1\nSERVER_ONLY=VALUE1\nFACEBOOK_CLIENT_TOKEN=f\n"
+        for flow in ("universal-release.yml", "universal-flutter-build.yml"):
+            run = next(s["run"] for j in jobs(flow).values() for s in j.get("steps", []) if ".env/windows.env\n" in s.get("run", "") + "\n"
+                       and "keys.txt" in s.get("run", ""))
+            self.put(".env/production.env", text)
+            done = subprocess.run(["bash", "-e", "-c", run[run.index("if [ -f .env/production.env ]"):]], cwd=self.at, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            windows = (self.at / ".env/windows.env").read_text().splitlines()
+            self.assertEqual(windows, ["BASE_URL=https://a.example/?x=1", "SHOW_FLAG=true", "NEXT_LINE=n", "FACEBOOK_CLIENT_TOKEN=f"], flow)
+            self.assertNotIn("VALUE1", done.stdout)
+            self.assertEqual((self.run_it()[0], self.kept()), (0, windows))
+
     def test_every_build_from_the_file_comes_after_it(self):
         for flow in ("universal-release.yml", "universal-flutter-build.yml", "universal-apple-release.yml"):
             for name, job in jobs(flow).items():
