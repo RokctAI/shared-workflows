@@ -20,7 +20,7 @@ notes() {
   file="docs/releases/v${version}.md"
   [ -f "$file" ] || return 1
   # From the first heading below the title, or the first point, to the last point.
-  text=$(tr -d '\r' < "$file" | awk '
+  text=$(tr -d '\r' <"$file" | awk '
     !on && (/^##+ / || /^[-*] /) { on = 1 }
     on { line[++n] = $0; if (/^[-*] / || /^[ \t]+[^ \t]/) last = n }
     END { for (i = 1; i <= last; i++) print line[i] }')
