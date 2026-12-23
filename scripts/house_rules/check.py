@@ -83,6 +83,11 @@ DEFAULTS = {
     "patch_dir": None,
     # Rule: template files need a manifest entry. Globs of manifest.json files.
     "manifests": [],
+    # Rule: no email address in one piece on a page that anybody can open (Ray 2026-12-23). A repo with a next.config.* at
+    # its root is a website: SITE_FOLDERS count there too.
+    "site_paths": ["**/nextjs/templates/**", "**/nextjs/src/**"],
+    # Signed-in pages, what only the server reads, and the shared code that hides an address.
+    "site_private": ["**/handson/**", "**/admin/**", "**/manager/**", "**/app/api/**", "**/hidden-email.ts", "**/hidden-email.client.tsx"],
     # Rule: PR body format.
     "require_pr_body": True,
     # Conventional PR title (feat:, fix(scope): ...), for repos whose semantic check needs it.
@@ -126,6 +131,30 @@ BRANDING = [
 ICON_GLOBS = ["**/ic_launcher*.png", "**/ic_launcher*.webp", "**/AppIcon.appiconset/**",
               "**/*.icns", "**/app_icon*.png", "**/app_icon*.ico", "**/launcher_icon*.png",
               "**/mipmap-*/ic_*"]
+
+
+SITE_FOLDERS = ["app/**", "components/**", "lib/**", "public/**", "data/**", "extensions/**"]
+SITE_EXTS = (".tsx", ".ts", ".jsx", ".js", ".mjs", ".html", ".htm", ".mdx", ".md", ".txt", ".json", ".xml", ".svg")
+EMAIL_RE = re.compile(r"(?<![\w.+%-])[A-Za-z0-9][\w.+%'-]*(?:@|%40|&#0*64;|&#x0*40;|&commat;)((?:[A-Za-z0-9-]+\.)+([A-Za-z]{2,}))(?![\w-])", re.I)
+# you@example.com, a picture's name@2x.png, git@github.com
+NOT_EMAIL_RE = re.compile(r"(?:^|\.)(?:example(?:\.\w+)*|test|invalid|png|jpe?g|webp|gif|svg|ico|pdf|[cm]?js|tsx?|css|json|html?|woff2?)$|^github\.com$", re.I)
+MAIL_LINK_RE = re.compile(r"[\"'`=(]\s*mailto:", re.I)
+# <td>{row.email}</td>: an address that comes from a setting or the server.
+SHOWN_EMAIL_RE = re.compile(r"(?:>|^\s*)\{\s*(?:tx\(\s*)?\w+(?:\??\.\w+)*\??\.\w*e?mail(?:_?id|_?address)?\s*\)?\s*\}", re.I)
+
+
+def plain_email(path, text):
+    """What a line would show the programs that collect addresses, or None."""
+    if re.match(r"\s*(?://|/?\*|#|<!--|\{/\*)", text) or re.search(r"placeholder|[\"']ph_", text, re.I):
+        return None  # a comment, a licence or author line, the hint in an empty form field
+    for m in EMAIL_RE.finditer(text):
+        if not NOT_EMAIL_RE.search(m.group(1)):
+            return "has an email address in one piece"
+    if MAIL_LINK_RE.search(text):
+        return "has a plain mail link"
+    if path.endswith((".tsx", ".jsx")) and SHOWN_EMAIL_RE.search(text):
+        return "draws an email address as it is"
+    return None
 
 
 @dataclass
@@ -200,6 +229,9 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
     except subprocess.CalledProcessError:
         pass
     on = lambda rule: rule not in off  # noqa: E731
+    site_paths = list(cfg["site_paths"])
+    if any(f.startswith("next.config.") for f in git(repo, "ls-tree", "--name-only", head).splitlines()):
+        site_paths += SITE_FOLDERS
 
     for status, path, old in files:
         frozen = lambda x: x and match(x, cfg["frozen_paths"]) and not match(x, cfg["frozen_allow"])  # noqa: E731
@@ -224,6 +256,7 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
         is_workflow = path.startswith(".github/workflows/")
         # A test may name a spinner to prove that none shows.
         is_test = path.endswith("_test.dart") or re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[jt]sx?$", path)
+        is_site = path.endswith(SITE_EXTS) and match(path, site_paths) and not match(path, cfg["site_private"]) and not is_test
         for n, text in lines:
             where = f"{path}:{n}"
             if on("secrets"):
@@ -248,6 +281,11 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
                 r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
                        "Show the shape of what is loading instead: Skeleton and SkeletonList in an app (core base/dart "
                        "components/loading/skeleton.dart), components/ui/loading-shapes.tsx on the web (core base/nextjs).")
+            if on("no-plain-email") and is_site and plain_email(path, text) and not allowed(text, "no-plain-email"):
+                r.fail("no-plain-email", where, f"{plain_email(path, text)}; no public page shows bots an address (Ray 2026-12-23).",
+                       "Draw it with <HiddenEmail name=\"help\" site=\"example.com\" />, or words that may hold one with "
+                       "<EmailText text={words} /> (core base/nextjs docs/hidden-email.md). Only for signed-in people? Mark the "
+                       "line: house-rules: allow no-plain-email.")
             if on("branding") and is_copy:
                 for pat, fix in BRANDING:
                     if re.search(pat, text, re.I if "bot" in pat else 0) and not allowed(text, "branding"):

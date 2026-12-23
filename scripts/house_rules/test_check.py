@@ -112,6 +112,29 @@ class T(unittest.TestCase):
         line = "CircularProgressIndicator(), // house-rules: allow no-spinners (inside a pressed button)\n"
         self.assertEqual(self.rules({}, {"lib/a.dart": line}), [])
 
+    def test_no_public_page_shows_an_address(self):
+        page = "agent/nextjs/templates/app/help/page.tsx"
+        at = "help" + "@usesticks.com"
+        for line in (f"<p>Write to {at}</p>", f'<a href="mailto:{at}">Write to us</a>', "<a href={`mailto:${mail}`}>{mail}</a>",
+                     f'export const HELP = "{at}";', "<p>help&#64;usesticks.com</p>", "<dd>{row.email}</dd>", "  {tx(tender.contact_email)}"):
+            self.assertEqual(self.rules({}, {page: line + "\n"}), ["no-plain-email"], line)
+        # A website's own folders count once the repo is one.
+        text = f'{{"contact": "{at}"}}\n'
+        self.assertEqual(self.rules({}, {"next.config.mjs": "", "data/site.json": text}), ["no-plain-email"])
+        self.assertEqual(self.rules({}, {"data/site.json": text}), [])
+
+    def test_what_may_hold_an_address(self):
+        at = "help" + "@usesticks.com"
+        page = "agent/nextjs/templates/app/help/page.tsx"
+        for line in ('<HiddenEmail name="help" site="usesticks.com" />', "<EmailText text={row.email} link={false} />", f"// by Ann <{at}>",
+                     f" * Copyright (c) 2026 Ann <{at}>", 'placeholder="name@company.co"', '"ph_email": "user@acme.com",', "const a = 'you@example.com';",
+                     '<img src="/logo@2x.png" />', "value={form.email}", 'import x from "@/lib/x";', "git@github.com:RokctAI/core.git",
+                     "// @rokct-sdk-landing-start", f'<p>{at}</p> {{/* house-rules: allow no-plain-email (signed-in) */}}'):
+            self.assertEqual(self.rules({}, {page: line + "\n"}), [], line)
+        for path in ("agent/nextjs/templates/app/handson/a/page.tsx", "agent/nextjs/tests/a.test.mts", "agent/pulsar/cmds.py", "sticks/dart/lib/a.dart",
+                     "hosting/nextjs/templates/app/api/order/route.ts", "agent/nextjs/CHANGELOG.md", "LICENSE", "src/server/mail.ts"):
+            self.assertEqual(self.rules({}, {path: f"const a = '{at}'\n"}), [], path)
+
     def test_frozen_allow(self):
         self.assertEqual(self.rules({"frozen_allow": ["skills/.rok/frappe/**"]}, {"skills/.rok/frappe/a.py": "x\n"}), [])
 
