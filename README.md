@@ -293,6 +293,8 @@ If you have a repository with many historical releases that lack professional AI
 
 ## ⚡ AI Tiering & Groq API Setup
 
+**The repo's own words come first.** With a `docs/releases/v<version>.md` in the repo, that plain list is the release's notes, the store's What's New (shortened) and what the app shows after an update. No AI is asked. Without one, a Flutter release warns and goes on as below.
+
 To ensure high-quality release notes without depending on a central server, we implement a **Tiered AI Strategy** with **diff-aware generation** — the AI reads actual code changes, not just commit messages:
 
 1.  **Tier 1 (Brain)**: Primary internal API (High Precision).

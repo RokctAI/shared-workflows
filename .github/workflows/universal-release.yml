@@ -674,6 +674,13 @@ jobs:
               fi
             fi
           fi
+      - name: Checkout Notes Tooling (shared-workflows)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: RokctAI/shared-workflows
+          ref: main
+          path: .notes-tools
+
       - name: Regenerate AI Release Notes
         env:
           BRAIN_ENDPOINT: ${{ inputs.brain_endpoint }}
@@ -711,6 +718,17 @@ jobs:
               if [ "$PREV_TAG" = "$TAG" ]; then PREV_TAG=""; fi
 
               echo "    Range: ${PREV_TAG:-START} -> $TAG"
+
+              # A version with its own plain list keeps it.
+              if bash .notes-tools/scripts/app_release/plain_notes.sh notes "$TAG" > plain-notes.md; then
+                 { echo "## 🚀 Release $TAG"; echo; cat plain-notes.md; } > temp_changelog.txt
+                 if gh release edit "$TAG" --notes-file temp_changelog.txt 2>/dev/null; then
+                    echo "    ✅ $TAG has its own plain list again"
+                 else
+                    echo "    ❌ Failed to update release notes for $TAG (Does release exist?)"
+                 fi
+                 continue
+              fi
 
               # Generate Log (same logic as main release)
               if [ -z "$PREV_TAG" ]; then
@@ -2145,8 +2163,23 @@ jobs:
           GROQ_API: ${{ secrets.GROQ_API }}
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           CHANGELOG_SOURCES: ${{ inputs.changelog_sources }}
+          PLAIN_NOTES: ${{ env.IS_SELF == 'true' && '.' || '.github/shared-workflows' }}/scripts/app_release/plain_notes.sh
         run: |
            TAG="${{ env.TAG_NAME }}"
+
+           # The repo's own plain list for this version (docs/releases/<tag>.md)
+           # is what people read: no writer, no commits.
+           if bash "$PLAIN_NOTES" notes "$TAG" > "$RUNNER_TEMP/plain-notes.md"; then
+              echo "Release notes for $TAG come from its own docs/releases file."
+              { echo "## 🚀 Release $TAG"; echo; cat "$RUNNER_TEMP/plain-notes.md"; } > changelog.txt
+              echo "plain=true" >> "$GITHUB_OUTPUT"
+              echo "changelog_path=changelog.txt" >> "$GITHUB_OUTPUT"
+              exit 0
+           fi
+           if [ "${{ inputs.project_type }}" = "flutter" ]; then
+              echo "::warning::No docs/releases/$TAG.md, so the notes and the app's update window are written from the commits. Add that file with a plain list of what's new."
+           fi
+
            PREV_TAG=$(git tag --sort=-v:refname | grep -v -E -- '-(rc|dev|alpha|beta)' | grep -v "$TAG" | head -n 1 || true)
 
            echo "## 🚀 Release $TAG" > changelog.txt
@@ -2411,6 +2444,15 @@ jobs:
                } > changelog.txt
             fi
 
+            # A writer that finds nothing says "No new features were identified
+            # ...", and the app shows that to everybody: say something true.
+            if bash "$PLAIN_NOTES" tidy < changelog.txt > "$RUNNER_TEMP/tidy.md"; then
+               if ! grep -qE '[[:alnum:]]' <(grep -vE '^#' "$RUNNER_TEMP/tidy.md"); then
+                  printf '## 🚀 Release %s\n\n- Improvements and fixes.\n' "$TAG" > "$RUNNER_TEMP/tidy.md"
+               fi
+               cp "$RUNNER_TEMP/tidy.md" changelog.txt
+            fi
+
              # Extract Contributors (Using step outputs)
              AUTHORS="${{ steps.contrib.outputs.authors }}"
              REVIEWERS="${{ steps.contrib.outputs.reviewers }}"
@@ -2442,6 +2484,8 @@ jobs:
         env:
           BRAIN_ENDPOINT: ${{ inputs.brain_endpoint }}
           BRAIN_TOKEN: ${{ secrets.BRAIN_TOKEN }}
+          PLAIN: ${{ steps.changelog.outputs.plain }}
+          PLAIN_NOTES: ${{ env.IS_SELF == 'true' && '.' || '.github/shared-workflows' }}/scripts/app_release/plain_notes.sh
         run: |
           TAG="${{ env.TAG_NAME }}"
           rm -f whatsnew-en-US.txt
@@ -2451,7 +2495,9 @@ jobs:
           fi
 
           WHATSNEW=""
-          if [ -n "$BRAIN_ENDPOINT" ] && [ -n "$BRAIN_TOKEN" ]; then
+          if [ "$PLAIN" = "true" ]; then
+            WHATSNEW=$(bash "$PLAIN_NOTES" short < changelog.txt || true)
+          elif [ -n "$BRAIN_ENDPOINT" ] && [ -n "$BRAIN_TOKEN" ]; then
             PAYLOAD=$(jq -n \
               --arg repo "${{ github.server_url }}/${{ github.repository }}" \
               --arg ver "$TAG" \
@@ -2467,11 +2513,11 @@ jobs:
           fi
 
           # Plain text: strip markdown, links and heading marks.
-          WHATSNEW=$(printf '%s' "$WHATSNEW" | sed -E 's/\*\*//g; s/`//g; s/^#+ *//; s/\[([^]]*)\]\([^)]*\)/\1/g; s/^[[:space:]]*[-*] +/- /')
+          WHATSNEW=$( { printf '%s\n' "$WHATSNEW" | bash "$PLAIN_NOTES" tidy || printf '%s' "$WHATSNEW"; } | sed -E 's/\*\*//g; s/`//g; s/^#+ *//; s/\[([^]]*)\]\([^)]*\)/\1/g; s/^[[:space:]]*[-*] +/- /')
 
-          # Fallback when the AI wrote nothing: the commit subjects in the notes.
+          # Fallback when the AI wrote nothing: the points in the notes.
           if [ -z "$(printf '%s' "$WHATSNEW" | tr -d '[:space:]')" ]; then
-            WHATSNEW=$( { grep -E '^\* ' changelog.txt 2>/dev/null || true; } | sed -E 's/^\* //; s/ \(\[[^]]*\]\([^)]*\)\)$//' | sed -E 's/^/- /' | head -n 8)
+            WHATSNEW=$(bash "$PLAIN_NOTES" short < changelog.txt || true)
           fi
 
           # Still nothing (an app shell whose changes all land in its SDKs, so
@@ -2509,7 +2555,10 @@ jobs:
             echo "No What's New to pack."
             exit 0
           fi
-          jq -n --arg v "${{ env.TAG_NAME }}" --rawfile n whatsnew-en-US.txt \
+          # The app has room for the whole list; only the store wants it short.
+          NOTES=whatsnew-en-US.txt
+          if [ -s "$RUNNER_TEMP/plain-notes.md" ]; then NOTES="$RUNNER_TEMP/plain-notes.md"; fi
+          jq -n --arg v "${{ env.TAG_NAME }}" --rawfile n "$NOTES" \
             '{version: ($v | ltrimstr("v")), notes: ($n | rtrimstr("\n"))}' > assets/whats_new.json
           echo "Packed assets/whats_new.json for ${{ env.TAG_NAME }}."
 

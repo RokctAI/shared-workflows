@@ -8,6 +8,9 @@ on:
     paths:
       - 'scripts/house_rules/**'
       - 'scripts/sdk_validator.py'
+      - 'scripts/app_release/plain_notes.sh'
+      - 'scripts/tests/test_plain_notes.py'
+      - '.github/workflows/universal-release.yml'
       - '.github/workflows/house-rules-tests.yml'
 
 permissions:
@@ -23,3 +26,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest scripts/house_rules/test_check.py scripts/house_rules/test_verify_pr.py
+      - name: What a release tells people
+        run: python3 scripts/tests/test_plain_notes.py
