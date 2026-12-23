@@ -27,6 +27,16 @@ jobs:
           name: flutter-apks
           path: build/app/outputs/flutter-apk/
 
+      - name: Unlock Debug APK
+        shell: bash
+        env:
+          DEBUG_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          [ -f "$APK.enc" ] || { echo "No debug APK was handed over."; exit 0; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:DEBUG_KEY -in "$APK.enc" -out "$APK"
+          rm "$APK.enc"
+
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
