@@ -37,6 +37,7 @@
 #   bash verify_pr.sh RokctAI/agent 1190
 # Exit 0 = merge allowed; 1 = rejected (tell the PR's thread the printed how-to-fix lines);
 # anything else = the PR could not be checked, so do not merge.
+# In an SDK repo it also asks whether the server knows every call that the apps name (about two minutes).
 set -euo pipefail
 REPO="$1"
 PR="$2"
@@ -68,3 +69,35 @@ fi
 echo "House rules: checking $REPO#$PR at ${HEAD_SHA:0:8}, $(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | wc -l) changed file(s)."
 GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null || true)}" python3 "$HERE/check.py" --repo "$WORK/r" --base "origin/$BASE" --head HEAD \
   --pr-body-file "$WORK/body.md" --pr-title "$TITLE" --pr-artifacts-file "$WORK/artifacts.json"
+
+# No button without an answer: does the server know every call that the apps and websites name, once this PR is in?
+# The repos are looked at together, on GitHub, by RokctAI/The-Rokct-Protocol tools/sdk_tests/ask.py (about two minutes).
+NAME="$(python3 -c '
+import sys
+known = "agent commerce control core corporate designer hardware pay plugins productivity Users zones".split()
+print({r.lower(): r for r in known}.get(sys.argv[1].split("/")[-1].lower(), ""))' "$REPO")"
+ASKS="$(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | grep -cE '\.(dart|tsx?)$|(^|/)pulsar/|/missing_calls' || true)"
+if [ -z "$NAME" ] || [ "$BASE" != "main" ] || [ "$ASKS" = "0" ]; then
+  exit 0
+fi
+if [ "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("mergeable"))' "$WORK/pr.json")" = "False" ]; then
+  echo "Calls: PR #$PR clashes with $BASE, so what the apps would ask can't be looked at. Merge $BASE into it and run again."
+  exit 2
+fi
+if ! gh api repos/RokctAI/The-Rokct-Protocol/contents/tools/sdk_tests/ask.py -H "Accept: application/vnd.github.raw" >"$WORK/ask.py"; then
+  echo "Calls: nothing was looked at. This needs access to RokctAI/The-Rokct-Protocol; add it and run again."
+  exit 2
+fi
+echo "Calls: asking GitHub whether the server knows every call with this PR in ..."
+if python3 "$WORK/ask.py" --calls --ref "$NAME=refs/pull/$PR/merge" >"$WORK/calls.txt" 2>&1; then
+  cat "$WORK/calls.txt"
+  exit 0
+fi
+cat "$WORK/calls.txt"
+sed -n 's/^  details: //p' "$WORK/calls.txt" | while read -r details; do cat "$details"; done
+if grep -q '^calls: failed' "$WORK/calls.txt"; then
+  echo "[missing-call] An app or website asks for something the server doesn't have. How to fix: merge the server part first, or take the button out."
+  exit 1
+fi
+echo "Calls: no answer from GitHub, so the PR could not be checked. Run again."
+exit 2
