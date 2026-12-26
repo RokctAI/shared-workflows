@@ -27,6 +27,7 @@ REPRINT=true; an empty version means nothing to do.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -50,10 +51,15 @@ def due(version: str, names: set[str], reprint: bool = False) -> bool:
     return reprint or pdf_name(version) not in names or PDF_PENDING in names
 
 
+def page_text(body: bytes) -> str:
+    """The live site sends its pages packed (gzip) even when not asked to."""
+    return (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf8")
+
+
 def get(url: str, headers: dict[str, str]) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "cortex-portfolio-pdf", **headers})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode("utf8")
+        return page_text(r.read())
 
 
 def folder(registry: str, branch: str, version: str, token: str) -> set[str]:
