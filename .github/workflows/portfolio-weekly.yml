@@ -94,7 +94,7 @@ jobs:
       # while checks run. This waits for them and merges only when all are green.
       - name: Merge it once its checks are green
         if: steps.snap.outputs.changed == 'true'
-        timeout-minutes: 60
+        timeout-minutes: 330 # on a busy day the checks alone took over an hour
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
           BRANCH: ${{ steps.pr.outputs.branch }}
