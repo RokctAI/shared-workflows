@@ -110,12 +110,20 @@ jobs:
           if [ -d ios/Runner ] && [ ! -f ios/Runner/GoogleService-Info.plist ]; then
             gh api repos/RokctAI/Occultation/contents/.env/GoogleService-Info.plist -H "Accept: application/vnd.github.v3.raw" > ios/Runner/GoogleService-Info.plist || rm -f ios/Runner/GoogleService-Info.plist
           fi
+      # Locked with the same secret the later jobs hold: a run's artifacts can be downloaded by others.
       - name: Pack composed tree
-        run: tar --exclude=.git --exclude=build --exclude=.dart_tool -czf "$RUNNER_TEMP/composed.tgz" .
+        env:
+          TREE_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          set -o pipefail
+          [ -n "$TREE_KEY" ] || { echo "::error::MONOREPO_PAT is empty."; exit 1; }
+          tar --exclude=.git --exclude=build --exclude=.dart_tool -czf - . \
+            | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:TREE_KEY -out "$RUNNER_TEMP/composed.tgz.enc"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: composed-app
-          path: ${{ runner.temp }}/composed.tgz
+          path: ${{ runner.temp }}/composed.tgz.enc
+          if-no-files-found: error
           retention-days: 1
 
   # Signing is cloud-managed: xcodebuild uses the App Store Connect API key
@@ -131,7 +139,13 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
         with:
           name: composed-app
-      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Unpack composed tree
+        env:
+          TREE_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          set -o pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:TREE_KEY -in composed.tgz.enc | tar -xzf -
+          rm composed.tgz.enc
       - name: Load Apple keys from Occultation production.env
         # Same source as the Google files: RokctAI/Occultation .env/production.env,
         # below the END_FLUTTER marker so they are never baked into the app.
@@ -202,7 +216,13 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
         with:
           name: composed-app
-      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Unpack composed tree
+        env:
+          TREE_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          set -o pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:TREE_KEY -in composed.tgz.enc | tar -xzf -
+          rm composed.tgz.enc
       - name: Load Apple keys from Occultation production.env
         # Same source as the Google files: RokctAI/Occultation .env/production.env,
         # below the END_FLUTTER marker so they are never baked into the app.
@@ -292,7 +312,13 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aecb8dc9e # v5
         with:
           name: composed-app
-      - run: tar -xzf composed.tgz && rm composed.tgz
+      - name: Unpack composed tree
+        env:
+          TREE_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          set -o pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:TREE_KEY -in composed.tgz.enc | tar -xzf -
+          rm composed.tgz.enc
       - name: Collect screenshots
         id: shots
         env:
