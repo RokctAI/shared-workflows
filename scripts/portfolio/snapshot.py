@@ -118,6 +118,28 @@ def load_json(p: Path, default):
         return default
 
 
+# Beside a version's PDF while that PDF is still an older version's.
+PDF_PENDING = "pdf-pending.txt"
+
+
+def pdf_name(version: str) -> str:
+    return f"cortex-portfolio-{version}.pdf"
+
+
+def carry_pdf(assets: Path, previous: str | None, version: str) -> None:
+    """Give a new version the previous version's PDF until its own is printed.
+
+    A version can only be printed once the site serves it, so without this the
+    page's Download PDF link fails from that moment until the print is made.
+    portfolio-pdf.yml sees the marker, prints the version and removes it.
+    """
+    new = assets / version / pdf_name(version)
+    old = assets / (previous or "") / pdf_name(previous or "")
+    if not new.exists() and old.is_file():
+        new.write_bytes(old.read_bytes())
+    (assets / version / PDF_PENDING).write_text("The PDF here is an older version's until this one is printed.\n", "utf8")
+
+
 def snapshot(registry: Path, assets: Path, assets_base: str, today: dt.date, fetcher=fetch) -> tuple[bool, str, dict | None]:
     prev = load_json(registry / "portfolio" / "current.json", None)
     prev_items = {i["repo"].lower(): i for i in (prev or {}).get("items", []) if isinstance(i, dict) and "repo" in i}
@@ -200,6 +222,7 @@ def snapshot(registry: Path, assets: Path, assets_base: str, today: dt.date, fet
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, body in staged.items():
         (out_dir / name).write_bytes(body)
+    carry_pdf(assets, (prev or {}).get("version"), version)
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     (registry / "portfolio" / "versions").mkdir(parents=True, exist_ok=True)
     (registry / "portfolio" / "current.json").write_text(text, "utf8")

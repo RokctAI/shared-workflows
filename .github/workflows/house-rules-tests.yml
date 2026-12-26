@@ -22,6 +22,8 @@ on:
       - '.github/workflows/universal-pipeline.yml'
       - '.github/workflows/universal-flutter-build.yml'
       - '.github/workflows/universal-clean-head.yml'
+      - 'scripts/portfolio/**'
+      - 'scripts/tests/test_portfolio_pdf.py'
       - '.github/workflows/universal-release.yml'
       - '.github/workflows/house-rules-tests.yml'
 
@@ -50,3 +52,5 @@ jobs:
         run: python3 scripts/tests/test_app_settings.py
       - name: The Apple release locks what it hands on
         run: python3 scripts/tests/test_apple_tree_lock.py
+      - name: Every portfolio version gets its PDF
+        run: python3 scripts/tests/test_portfolio_pdf.py

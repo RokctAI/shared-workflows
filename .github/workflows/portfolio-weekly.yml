@@ -11,10 +11,9 @@
 #   * something changed -> a new version YYYY.WW: its frozen pictures go to
 #     the registry's `portfolio-assets` branch, its portfolio/current.json and
 #     portfolio/versions/<version>.json go up as one PR that auto-merges
-#     (like the site-refresh robot PRs, only on a green build), and once the
-#     site serves that version its A4 page is printed to
-#     portfolio-assets/<version>/cortex-portfolio-<version>.pdf, which the
-#     page's "Download PDF" links to.
+#     (like the site-refresh robot PRs, only on a green build). It starts with
+#     the previous version's PDF; portfolio-pdf.yml prints its own as soon as
+#     the site serves it.
 #
 # Old versions stay on the branch and in portfolio/versions/; going back is
 # copying an old versions/<id>.json over current.json.
@@ -25,11 +24,6 @@ on:
   schedule:
     - cron: '0 14 * * 1'
   workflow_dispatch:
-    inputs:
-      pdf_version:
-        description: 'Print only the PDF for this version (e.g. 2026.50), once the site serves it; no snapshot'
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -41,11 +35,9 @@ concurrency:
 env:
   REGISTRY: RokctAI/hosting
   ASSETS_BRANCH: portfolio-assets
-  SITE_URL: ${{ vars.CORTEX_SITE_URL || 'https://cortexagency.co' }}
 
 jobs:
   snapshot:
-    if: inputs.pdf_version == ''
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.snap.outputs.changed }}
@@ -80,8 +72,10 @@ jobs:
           cd assets
           git config user.name "rokct-portfolio-bot"; git config user.email "bot@users.noreply.github.com"
           git add -A && git commit -q -m "portfolio ${{ steps.snap.outputs.version }}: pictures"
+          git pull -q --rebase origin "$ASSETS_BRANCH" || true
           git push -q origin "HEAD:${ASSETS_BRANCH}"
-      - name: Open the version PR (auto-merge)
+      - name: Open the version PR
+        id: pr
         if: steps.snap.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
@@ -95,34 +89,23 @@ jobs:
           git push -q origin "$branch"
           body="$(python3 -c 'import json;d=json.load(open("portfolio/current.json"));print("\n".join(["Weekly portfolio version "+d["version"]+".",""]+["- "+c for c in d["changes"]]+(["","Checks:"]+["- "+n for n in d["notes"]] if d["notes"] else [])))')"
           gh pr create -R "$REGISTRY" --head "$branch" --base main --title "portfolio: version ${VERSION}" --body "$body"
-          gh pr merge -R "$REGISTRY" "$branch" --auto --squash || echo "::warning::auto-merge not armed"
-
-  pdf:
-    needs: snapshot
-    # pdf_version (manual run): reprint one version's PDF without a snapshot.
-    if: always() && (inputs.pdf_version != '' || needs.snapshot.outputs.changed == 'true')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: sw
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Playwright
-        run: |
-          cd sw/scripts/portfolio && npm init -y >/dev/null && npm i -s playwright@1.48.2 && npx playwright install --with-deps chromium
-      - name: Print the A4 page
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      # The registry has no branch rules, so GitHub refuses its own auto-merge
+      # while checks run. This waits for them and merges only when all are green.
+      - name: Merge it once its checks are green
+        if: steps.snap.outputs.changed == 'true'
+        timeout-minutes: 60
         env:
-          VERSION: ${{ inputs.pdf_version || needs.snapshot.outputs.version }}
-        run: node sw/scripts/portfolio/render_pdf.mjs "$SITE_URL" "$VERSION" "cortex-portfolio-${VERSION}.pdf"
-      - name: Publish the PDF
-        env:
-          TOKEN: ${{ secrets.MONOREPO_PAT }}
-          VERSION: ${{ inputs.pdf_version || needs.snapshot.outputs.version }}
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          VERSION: ${{ steps.snap.outputs.version }}
         run: |
-          git clone -q --depth 1 --branch "$ASSETS_BRANCH" "https://x-access-token:${TOKEN}@github.com/${REGISTRY}.git" assets
-          mkdir -p "assets/${VERSION}" && cp "cortex-portfolio-${VERSION}.pdf" "assets/${VERSION}/"
-          cd assets
-          git config user.name "rokct-portfolio-bot"; git config user.email "bot@users.noreply.github.com"
-          git add -A && git commit -q -m "portfolio ${VERSION}: PDF" && git push -q origin "HEAD:${ASSETS_BRANCH}"
+          sleep 90
+          gh pr checks -R "$REGISTRY" "$BRANCH" --watch --interval 30
+          gh pr merge -R "$REGISTRY" "$BRANCH" --squash
+          # Older versions that never went in are part of this one.
+          gh pr list -R "$REGISTRY" --state open --limit 50 --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("portfolio/2")) | .number' |
+          while read -r n; do
+            gh pr close -R "$REGISTRY" "$n" --comment "Replaced by portfolio version ${VERSION}."
+          done
