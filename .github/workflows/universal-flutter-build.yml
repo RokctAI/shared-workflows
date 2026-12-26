@@ -1350,8 +1350,12 @@ jobs:
           # cmd.exe's limit (MSB8066), and the release build then shipped
           # with none of them (empty STICKS_BASE_URL on Windows).
           if [ -f .env/production.env ]; then
-            grep -rhoE "fromEnvironment\(\s*'[A-Za-z0-9_]+'" --include='*.dart' lib .rokct/cache 2>/dev/null \
-              | sed -E "s/.*'([A-Za-z0-9_]+)'/\1/" | sort -u > .env/keys.txt || true
+            # A name can stand on the line after "fromEnvironment(", in either quotes, and one that belongs on a server
+            # stays out, as in scripts/app_release/app_settings.py for the other builds.
+            grep -rh '' --include='*.dart' lib .rokct/cache 2>/dev/null | tr '\r\n' '  ' \
+              | grep -oE "fromEnvironment\( *['\"][A-Za-z0-9_]+['\"]" | sed -E "s/.*['\"]([A-Za-z0-9_]+)['\"]/\1/" | sort -u \
+              | awk '$0 == "FACEBOOK_CLIENT_TOKEN" || toupper($0) !~ /SECRET|PASSWORD|PASSPHRASE|PRIVATE|TOKEN|MERCHANT_KEY|GEMINI|DEMO_USER/' \
+              > .env/keys.txt || true
             awk -F= 'NR==FNR{k[$1]=1;next} ($1 in k)' .env/keys.txt .env/production.env > .env/windows.env
             echo "Windows defines: $(wc -l < .env/windows.env) of $(wc -l < .env/production.env) keys ($(wc -c < .env/windows.env) bytes)"
           fi
