@@ -1305,6 +1305,29 @@ jobs:
           }
           Write-Output "Built installer: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB)"
 
+      # A Windows app that closes itself or shows an empty window is not
+      # released (agent queue item 741). The test lives in
+      # RokctAI/The-Rokct-Protocol tools/app_tests: it installs the file people
+      # download, opens it, watches it for 45 seconds and takes it off again.
+      # Exit code 3 means that the computer was in the way, so it tries twice.
+      - name: Open the Windows App
+        if: inputs.windows_installer == true && hashFiles('installer/*.exe') != ''
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/opening"
+          for f in open_app.py open_windows.py; do
+            curl -sSfL --retry 6 "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/tools/app_tests/$f" -o "$RUNNER_TEMP/opening/$f"
+          done
+          code=0
+          python "$RUNNER_TEMP/opening/open_windows.py" installer/*.exe || code=$?
+          if [ "$code" = 3 ]; then
+            code=0
+            python "$RUNNER_TEMP/opening/open_windows.py" installer/*.exe || code=$?
+          fi
+          [ "$code" = 0 ] || echo "::error::The Windows app was not seen to open, so nothing is released."
+          exit "$code"
+
       - name: Upload Windows Installer Artifact
         # Deliberately NOT named windows-release-build: universal-flutter-build.yml
         # uploads the CI zip under that name, and in a universal-pipeline.yml run

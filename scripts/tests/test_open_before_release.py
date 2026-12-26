@@ -21,7 +21,10 @@
 """An app is opened before its release, and one that doesn't open stays home (agent queue item 571)."""
 
 import json
+import os
 import pathlib
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -51,6 +54,36 @@ class OpenBeforeRelease(unittest.TestCase):
         self.assertLess(fetch.index("app-release.apk"), fetch.index("app-debug.apk"))
         for name in ("Run Emulator and Verify", "Run Emulator and Verify (Retry)"):
             self.assertIn("open_app.py", steps[name]["with"]["script"])
+
+    def open_windows(self, *codes):
+        """Runs the step as it stands, with a made-up curl and a made-up test that answers these codes in turn."""
+        step = next(s for s in jobs("universal-release.yml")["build-windows"]["steps"] if s.get("name") == "Open the Windows App")
+        with tempfile.TemporaryDirectory() as at:
+            at = pathlib.Path(at)
+            (at / "installer").mkdir()
+            (at / "installer" / "sticks-windows-setup-v1.2.3.exe").touch()
+            (at / "codes").write_text("\n".join(map(str, codes)) + "\n")
+            for name, does in {"curl": "exit 0", "python": 'echo "$2" >> opened; c=$(head -n1 codes); sed -i 1d codes; exit $c'}.items():
+                (at / name).write_text(f"#!/usr/bin/env bash\n{does}\n")
+                (at / name).chmod(0o755)
+            env = dict(os.environ, PATH=f"{at}:{os.environ['PATH']}", RUNNER_TEMP=str(at))
+            done = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step["run"]], cwd=at, env=env, capture_output=True)
+            return done.returncode, (at / "opened").read_text().split()
+
+    def test_a_windows_app_that_does_not_open_stops_the_release(self):
+        setup = "installer/sticks-windows-setup-v1.2.3.exe"
+        self.assertEqual(self.open_windows(0), (0, [setup]))
+        self.assertEqual(self.open_windows(1), (1, [setup]))
+        # 3: the computer was in the way.
+        self.assertEqual(self.open_windows(3, 0), (0, [setup] * 2))
+        self.assertEqual(self.open_windows(3, 3), (3, [setup] * 2))
+        flow = jobs("universal-release.yml")
+        self.assertIn("build-windows", flow["release"]["needs"])
+        self.assertIn("needs.build-windows.result == 'success'", flow["release"]["if"])
+
+    def test_the_installer_is_opened_after_it_is_made(self):
+        names = [s.get("name") for s in jobs("universal-release.yml")["build-windows"]["steps"]]
+        self.assertLess(names.index("Build Windows Installer (Inno Setup)"), names.index("Open the Windows App"))
 
 
 if __name__ == "__main__":

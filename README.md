@@ -36,6 +36,7 @@ On every push (if `run_verify` is enabled), the CI will:
 - Install the **release** APK, the file people get (on `develop` the debug APK, handed over as a locked file).
 - Open it with The-Rokct-Protocol `tools/app_tests/open_app.py`: it has to stay open and show a page with words on it.
 - Before a release, also open the app with made-up data, sign in and walk its first screens (`app-tests.yml` there).
+- Before a release with a Windows app, install and open its installer on GitHub's Windows computer (`open_windows.py` there).
 - Upload pictures and logs as a `verification-results` artifact.
 
 ### Debug builds stay inside the workflows
