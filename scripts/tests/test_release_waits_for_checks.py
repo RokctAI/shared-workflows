@@ -48,7 +48,7 @@ INPUTS = PIPELINE[True]["workflow_call"]["inputs"]
 
 # What runs before a release, for each kind of project.
 CHECKS = {
-    "flutter": ["security", "lint", "clean-head", "ci-flutter", "verify-flutter"],
+    "flutter": ["security", "lint", "clean-head", "ci-flutter", "verify-flutter", "open-app"],
     "node": ["security", "lint", "ci-node"],
     "frappe": ["security", "lint", "observability-compliance", "ci-frappe"],
 }

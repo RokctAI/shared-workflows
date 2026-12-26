@@ -903,6 +903,18 @@ jobs:
             } > "android/key.properties"
           fi
 
+      # Last thing before the first build: the app gets the settings its own code reads, and no others.
+      - name: Checkout App Settings Tool
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: RokctAI/shared-workflows
+          token: ${{ github.token }}
+          path: .github/shared-workflows
+      - name: Keep the App's Own Settings
+        run: |
+          python3 .github/shared-workflows/scripts/app_release/app_settings.py
+          rm -rf .github/shared-workflows
+
       - name: Build APK
         if: inputs.build-type == 'apk' || inputs.build-type == 'all'
         run: |
@@ -978,6 +990,22 @@ jobs:
             fi
             flutter build appbundle "${BUILD_ARGS[@]}"
 
+      # The verify job is the only one that needs the debug APK, and opens it
+      # with the same secret. Without the secret it checks the release APK.
+      - name: Lock Debug APK
+        if: inputs.build-type == 'apk' || inputs.build-type == 'all' || inputs.build-type == 'develop'
+        shell: bash
+        env:
+          DEBUG_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          if [ -n "$DEBUG_KEY" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:DEBUG_KEY -in "$APK" -out "$APK.enc"
+          else
+            echo "::warning::MONOREPO_PAT is empty, so the debug APK is not handed over."
+          fi
+          rm -f "$APK"
+
       - name: Upload Artifact (APK)
         if: inputs.upload-artifact == true && (inputs.build-type == 'apk' || inputs.build-type == 'all' || inputs.build-type == 'develop')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -986,7 +1014,7 @@ jobs:
           # develop builds no release APK, so only list the paths its build steps produced
           path: |
             ${{ inputs.build-type != 'develop' && 'build/app/outputs/flutter-apk/app-release.apk' || '' }}
-            build/app/outputs/flutter-apk/app-debug.apk
+            build/app/outputs/flutter-apk/app-debug.apk.enc
 
       - name: Upload Artifact (AAB)
         if: inputs.upload-artifact == true && (inputs.build-type == 'appbundle' || inputs.build-type == 'all' || inputs.build-type == 'develop')
@@ -1322,8 +1350,12 @@ jobs:
           # cmd.exe's limit (MSB8066), and the release build then shipped
           # with none of them (empty STICKS_BASE_URL on Windows).
           if [ -f .env/production.env ]; then
-            grep -rhoE "fromEnvironment\(\s*'[A-Za-z0-9_]+'" --include='*.dart' lib .rokct/cache 2>/dev/null \
-              | sed -E "s/.*'([A-Za-z0-9_]+)'/\1/" | sort -u > .env/keys.txt || true
+            # A name can stand on the line after "fromEnvironment(", in either quotes, and one that belongs on a server
+            # stays out, as in scripts/app_release/app_settings.py for the other builds.
+            grep -rh '' --include='*.dart' lib .rokct/cache 2>/dev/null | tr '\r\n' '  ' \
+              | grep -oE "fromEnvironment\( *['\"][A-Za-z0-9_]+['\"]" | sed -E "s/.*['\"]([A-Za-z0-9_]+)['\"]/\1/" | sort -u \
+              | awk '$0 == "FACEBOOK_CLIENT_TOKEN" || toupper($0) !~ /SECRET|PASSWORD|PASSPHRASE|PRIVATE|TOKEN|MERCHANT_KEY|GEMINI|DEMO_USER/' \
+              > .env/keys.txt || true
             awk -F= 'NR==FNR{k[$1]=1;next} ($1 in k)' .env/keys.txt .env/production.env > .env/windows.env
             echo "Windows defines: $(wc -l < .env/windows.env) of $(wc -l < .env/production.env) keys ($(wc -c < .env/windows.env) bytes)"
           fi
@@ -1854,6 +1886,18 @@ jobs:
              cd ios || exit 1
              pod install
            )
+
+      # Last thing before the first build: the app gets the settings its own code reads, and no others.
+      - name: Checkout App Settings Tool
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: RokctAI/shared-workflows
+          token: ${{ github.token }}
+          path: .github/shared-workflows
+      - name: Keep the App's Own Settings
+        run: |
+          python3 .github/shared-workflows/scripts/app_release/app_settings.py
+          rm -rf .github/shared-workflows
 
       - name: Build IPA
         if: inputs.build-type == 'ios'

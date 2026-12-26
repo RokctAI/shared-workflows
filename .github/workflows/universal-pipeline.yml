@@ -419,6 +419,25 @@ jobs:
       package_name: ${{ needs.ci-flutter.outputs.package_name }}
     secrets: inherit
 
+  # Opens the app with made-up data, signs in and walks its first screens. A
+  # release waits for it. Read a failure with The-Rokct-Protocol
+  # `python3 tools/sdk_tests/ask.py --app <repo>` (tools/app_tests/README.md).
+  open-app:
+    needs: detect-changes
+    if: |
+      always() &&
+      inputs.run_verify &&
+      inputs.project_type == 'flutter' &&
+      github.event_name != 'pull_request' &&
+      needs.detect-changes.outputs.trivial != 'true'
+    uses: RokctAI/The-Rokct-Protocol/.github/workflows/app-tests.yml@main
+    with:
+      apps: ${{ github.event.repository.name }}
+      refs: '{"${{ github.event.repository.name }}":"${{ github.sha }}"}'
+      how: steps
+      strict: release
+    secrets: inherit
+
   # 4. RELEASE
   # Never on pull_request: a PR run builds the merge ref, and the release
   # workflow's 'immediate' strategy would otherwise tag and publish it
@@ -432,7 +451,7 @@ jobs:
   # (sticks run 51924858551, agent queue item 1052). ci-flutter-windows is not
   # asked: the release builds the Windows app itself and stops when that fails.
   release:
-    needs: [detect-changes, security, lint, ci-frappe, ci-node, ci-flutter, verify-flutter, observability-compliance, clean-head]
+    needs: [detect-changes, security, lint, ci-frappe, ci-node, ci-flutter, verify-flutter, open-app, observability-compliance, clean-head]
     if: |
       always() && 
       github.event_name != 'pull_request' &&
@@ -445,7 +464,8 @@ jobs:
         (inputs.project_type != 'frappe' || !inputs.run_ci || needs.ci-frappe.result == 'success') &&
         (inputs.project_type != 'node' || !inputs.run_ci || needs.ci-node.result == 'success') &&
         (inputs.project_type != 'flutter' || !inputs.run_ci || needs.ci-flutter.result == 'success') &&
-        (inputs.project_type != 'flutter' || !inputs.run_ci || !inputs.run_verify || needs.verify-flutter.result == 'success')
+        (inputs.project_type != 'flutter' || !inputs.run_ci || !inputs.run_verify || needs.verify-flutter.result == 'success') &&
+        (inputs.project_type != 'flutter' || !inputs.run_verify || needs.open-app.result == 'success')
       )) &&
       (inputs.build_windows == false || (inputs.build_windows == true && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'develop' || github.ref_name == 'main' || startsWith(github.ref_name, 'build_'))))))
     uses: ./.github/workflows/universal-release.yml
