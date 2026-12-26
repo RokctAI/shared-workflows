@@ -23,6 +23,7 @@
 Run:  python3 scripts/tests/test_portfolio_pdf.py
 """
 import datetime as dt
+import gzip
 import json
 import sys
 import tempfile
@@ -74,6 +75,11 @@ class PortfolioPdf(unittest.TestCase):
     def test_missing_and_reprint_are_due(self):
         self.assertTrue(pdf_due.due("2026.50-c", set()))
         self.assertTrue(pdf_due.due("2026.50-c", {snap.pdf_name("2026.50-c")}, reprint=True))
+
+    def test_reads_a_packed_page(self):
+        page = '<div data-portfolio-version="2026.52">'
+        self.assertEqual(pdf_due.page_text(gzip.compress(page.encode())), page)
+        self.assertEqual(pdf_due.page_text(page.encode()), page)
 
     def test_live_version(self):
         self.assertEqual(pdf_due.live_version('<div data-portfolio-version="2026.50-c">'), "2026.50-c")
