@@ -1,0 +1,26 @@
+name: try-out
+on:
+  push:
+    branches: [rokct/project-thread-201wuh-2-try]
+permissions:
+  contents: read
+jobs:
+  step:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --quiet pyyaml
+          python - <<'P'
+          import yaml
+          s=[x for x in yaml.safe_load(open('.github/workflows/universal-release.yml',encoding='utf-8-sig'))['jobs']['build-windows']['steps'] if x.get('name')=='Open the Windows App'][0]
+          open('step.sh','w',newline='\n').write(s['run'])
+          P
+          gh release download --repo RokctAI/sticks --pattern '*-windows-setup-v*.exe' --dir installer
+          bash --noprofile --norc -e -o pipefail step.sh
