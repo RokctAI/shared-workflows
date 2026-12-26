@@ -10,6 +10,10 @@ on:
       - 'scripts/sdk_validator.py'
       - 'scripts/app_release/plain_notes.sh'
       - 'scripts/tests/test_plain_notes.py'
+      - 'scripts/tests/test_release_waits_for_checks.py'
+      - '.github/workflows/universal-pipeline.yml'
+      - '.github/workflows/universal-flutter-build.yml'
+      - '.github/workflows/universal-clean-head.yml'
       - '.github/workflows/universal-release.yml'
       - '.github/workflows/house-rules-tests.yml'
 
@@ -28,3 +32,5 @@ jobs:
       - run: python3 -m unittest scripts/house_rules/test_check.py scripts/house_rules/test_verify_pr.py
       - name: What a release tells people
         run: python3 scripts/tests/test_plain_notes.py
+      - name: A failed check never leads to a release
+        run: python3 scripts/tests/test_release_waits_for_checks.py
