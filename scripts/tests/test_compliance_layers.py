@@ -558,6 +558,19 @@ class TestCheckFixtures(unittest.TestCase):
             self._checks_for("deploy/ingress.conf", "server {\n  listen 80;\n}\n"),
         )
 
+    def test_path_containment_via_commonpath_is_clean(self):
+        # realpath + commonpath is a containment check: a join that is validated this way must not be flagged.
+        good = (
+            'import os\n'
+            'def read(root, name):\n'
+            '    root = os.path.realpath(root)\n'
+            '    path = os.path.realpath(os.path.join(root, name))\n'
+            '    if os.path.commonpath([root, path]) != root:\n'
+            '        raise ValueError("escape")\n'
+            '    return open(path)\n'
+        )
+        self.assertNotIn("path-traversal", self._checks_for("platform/backup/backupkit.py", good))
+
     def test_unknown_api_path_negative(self):
         """api-unknown-path / obs-unknown-api-path clear inside a known API path."""
         found = self._checks_for("api/auth/svc.py", WHITELIST_CLEAN)

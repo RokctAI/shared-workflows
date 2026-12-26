@@ -56,7 +56,7 @@ def check_layer18_path_traversal(filepath):
             with open(filepath, "r", encoding="utf-8") as f:
                 content = f.read()
             # If path joining is done, check for containment validation checks like is_safe_path
-            if "os.path.join" in content and not any(x in content for x in ["is_safe_path", "abspath", "startswith"]):
+            if "os.path.join" in content and not any(x in content for x in ["is_safe_path", "abspath", "startswith", "commonpath"]):
                 errors.append({
                     "line": 1,
                     "type": "Layer 18 (ZTNA & path containment checks)",
