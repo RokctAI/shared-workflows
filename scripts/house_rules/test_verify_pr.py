@@ -114,6 +114,36 @@ class T(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("calls: passed", out)
 
+    # What one look on GitHub answers, as ask.py prints it.
+    GOOD = {"calls": "calls: passed", "pages": "usesticks.com's pages: passed", "names": "names: passed, 10 apps, 0 names that clash",
+            "apps": "apps: passed, 10 apps, 0 can't be put together"}
+
+    def look(self, **bad):
+        return "\n".join({**self.GOOD, **bad}.values())
+
+    def test_names_that_clash_and_lost_pages_are_rejected(self):
+        for bad, word in (({"names": "names: failed, 10 apps, 1 names that clash"}, "[same-name]"),
+                          ({"pages": "usesticks.com's pages: failed, some are missing and nobody said so"}, "[missing-page]")):
+            with self.subTest(word=word):
+                code, out = self.verify(self.BUTTON, repo="Users", calls=(self.look(**bad), 1))
+                self.assertEqual(code, 1, out)
+                self.assertIn(word, out)
+                self.assertNotIn("[missing-call]", out)
+
+    def test_apps_to_mend_are_named_and_the_pr_may_go_first(self):
+        apps = "apps: failed, 10 apps, 2 can't be put together: polaris radio"
+        native = {"base/dart/templates/android/MainActivity.kt": "x\n"}
+        code, out = self.verify(native, repo="core", calls=(self.look(apps=apps), 1))
+        self.assertEqual(code, 0, out)
+        self.assertIn("polaris radio", out)
+        self.assertIn("[apps-to-mend]", out)
+        code, out = self.verify(native, repo="core", calls=(self.look(apps=apps, calls="calls: failed, 9 calls named"), 1))
+        self.assertEqual(code, 1, out)
+        for bad in ({"apps": "apps: failed, the app repos were not fetched"}, {"apps": apps, "calls": "calls: not looked at"}):
+            with self.subTest(bad=bad):
+                code, out = self.verify(native, repo="core", calls=(self.look(**bad), 1))
+                self.assertEqual(code, 2, out)
+
     def test_no_answer_is_never_a_pass(self):
         for calls in (("Still running.", 2), ("Traceback", 1), None):
             with self.subTest(calls=calls):

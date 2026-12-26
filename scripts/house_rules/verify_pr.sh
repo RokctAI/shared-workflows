@@ -37,7 +37,7 @@
 #   bash verify_pr.sh RokctAI/agent 1190
 # Exit 0 = merge allowed; 1 = rejected (tell the PR's thread the printed how-to-fix lines);
 # anything else = the PR could not be checked, so do not merge.
-# In an SDK repo it also asks whether the server knows every call that the apps name (about two minutes).
+# In an SDK repo it also asks whether the server knows every call that the apps name (a few minutes).
 set -euo pipefail
 REPO="$1"
 PR="$2"
@@ -71,12 +71,14 @@ GH_TOKEN="${GH_TOKEN:-$(gh auth token 2>/dev/null || true)}" python3 "$HERE/chec
   --pr-body-file "$WORK/body.md" --pr-title "$TITLE" --pr-artifacts-file "$WORK/artifacts.json"
 
 # No button without an answer: does the server know every call that the apps and websites name, once this PR is in?
-# The repos are looked at together, on GitHub, by RokctAI/The-Rokct-Protocol tools/sdk_tests/ask.py (about two minutes).
+# The same look says whether two SDKs of one app use one name, whether a page is missing from usesticks.com, and which
+# apps can't be put together any more. The repos are looked at together, on GitHub, by RokctAI/The-Rokct-Protocol
+# tools/sdk_tests/ask.py (a few minutes).
 NAME="$(python3 -c '
 import sys
 known = "agent commerce control core corporate designer hardware pay plugins productivity Users zones".split()
 print({r.lower(): r for r in known}.get(sys.argv[1].split("/")[-1].lower(), ""))' "$REPO")"
-ASKS="$(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | grep -cE '\.(dart|tsx?)$|(^|/)pulsar/|/missing_calls' || true)"
+ASKS="$(git -C "$WORK/r" diff --name-only "origin/$BASE...HEAD" | grep -cE '\.(dart|tsx?)$|(^|/)(pulsar|templates)/|(^|/)manifest\.json$|/missing_calls' || true)"
 if [ -z "$NAME" ] || [ "$BASE" != "main" ] || [ "$ASKS" = "0" ]; then
   exit 0
 fi
@@ -95,9 +97,28 @@ if python3 "$WORK/ask.py" --calls --ref "$NAME=refs/pull/$PR/merge" >"$WORK/call
 fi
 cat "$WORK/calls.txt"
 sed -n 's/^  details: //p' "$WORK/calls.txt" | while read -r details; do cat "$details"; done
+REJECT=0
 if grep -q '^calls: failed' "$WORK/calls.txt"; then
   echo "[missing-call] An app or website asks for something the server doesn't have. How to fix: merge the server part first, or take the button out."
+  REJECT=1
+fi
+if grep -q '^names: failed' "$WORK/calls.txt"; then
+  echo "[same-name] Two SDKs of one app use one name for two things, so that app stops building. How to fix: give the newer one another name."
+  REJECT=1
+fi
+if grep -q "^usesticks.com's pages: failed" "$WORK/calls.txt"; then
+  echo "[missing-page] A page of an SDK is missing from usesticks.com and nobody said so. How to fix: as the details say."
+  REJECT=1
+fi
+if [ "$REJECT" = "1" ]; then
   exit 1
+fi
+# An app that keeps an older copy of a native template is mended right AFTER the SDK's PR (core base/dart/AGENTS.md), so
+# this alone doesn't stop the PR. It only counts when the other questions were answered.
+if grep -q '^calls: passed' "$WORK/calls.txt" && grep -q '^names: passed' "$WORK/calls.txt" &&
+  grep -q "^usesticks.com's pages: passed" "$WORK/calls.txt" && grep -qE "^apps: failed, [0-9]+ apps, [1-9][0-9]* can't be put together" "$WORK/calls.txt"; then
+  echo "[apps-to-mend] With this PR in, the apps named above can't be put together. It may be merged ONLY when a branch in each of them is ready to go in right after it."
+  exit 0
 fi
 echo "Calls: no answer from GitHub, so the PR could not be checked. Run again."
 exit 2
