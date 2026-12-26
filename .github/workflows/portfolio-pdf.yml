@@ -1,0 +1,80 @@
+# Copyright 2026 ROKCT INTELLIGENCE (PTY) LTD
+
+# Portfolio PDF (CORTEX tender portfolio, hosting_sdk 1.27.0 /portfolio)
+#
+# The page's "Download PDF" opens portfolio-assets/<version>/cortex-portfolio-
+# <version>.pdf of the version the site serves. This looks every hour which
+# version that is, and prints it when its PDF is missing or still an older
+# version's (pdf-pending.txt, written by snapshot.py). So it does not matter
+# when a version goes live, and a print that fails is made the next hour.
+# Nothing due: a few seconds, nothing printed.
+
+name: Portfolio PDF
+
+on:
+  schedule:
+    - cron: '25 * * * *'
+  workflow_dispatch:
+    inputs:
+      reprint:
+        description: 'Print the version the site serves again, also when it has its PDF'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-pdf
+  cancel-in-progress: false
+
+env:
+  REGISTRY: RokctAI/hosting
+  ASSETS_BRANCH: portfolio-assets
+  SITE_URL: ${{ vars.CORTEX_SITE_URL || 'https://cortexagency.co' }}
+
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.due.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which version is live, and has it its PDF
+        id: due
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_PAT }}
+          REPRINT: ${{ inputs.reprint }}
+        run: python3 -I scripts/portfolio/pdf_due.py
+
+  pdf:
+    needs: due
+    if: needs.due.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.due.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sw
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Playwright
+        run: |
+          cd sw/scripts/portfolio && npm init -y >/dev/null && npm i -s playwright@1.48.2 && npx playwright install --with-deps chromium
+      - name: Print the A4 page
+        run: node sw/scripts/portfolio/render_pdf.mjs "$SITE_URL" "$VERSION" "cortex-portfolio-${VERSION}.pdf"
+      - name: Publish the PDF
+        env:
+          TOKEN: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          git clone -q --depth 1 --branch "$ASSETS_BRANCH" "https://x-access-token:${TOKEN}@github.com/${REGISTRY}.git" assets
+          mkdir -p "assets/${VERSION}" && cp "cortex-portfolio-${VERSION}.pdf" "assets/${VERSION}/"
+          rm -f "assets/${VERSION}/pdf-pending.txt"
+          cd assets
+          git config user.name "rokct-portfolio-bot"; git config user.email "bot@users.noreply.github.com"
+          git add -A && git commit -q -m "portfolio ${VERSION}: PDF"
+          git push -q origin "HEAD:${ASSETS_BRANCH}"
