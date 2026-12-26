@@ -6,6 +6,12 @@ permissions: write-all
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   PIP_BREAK_SYSTEM_PACKAGES: 1
+  # Maven Central says "too many requests" now and then. Gradle then waits 1, 2, 4
+  # ... 32 seconds and tries again; without this it gives up within a second. Only
+  # for a busy server: a file that isn't there still fails at once (item 790).
+  GRADLE_OPTS: >-
+    -Dorg.gradle.internal.repository.max.tentatives=7
+    -Dorg.gradle.internal.repository.initial.backoff=1000
 
 
 on:

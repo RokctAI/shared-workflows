@@ -167,7 +167,7 @@ jobs:
             python .rokct/initiate.py
           else
             echo "🌐 Fetching web initiate.py from remote protocol..."
-            curl -sSL https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/profiles/web/initiate.py -o initiate_temp.py
+            curl -sSL --retry 6 https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/profiles/web/initiate.py -o initiate_temp.py
             python initiate_temp.py
             rm initiate_temp.py
           fi
@@ -183,7 +183,7 @@ jobs:
           if [ -f ".rokct/config/app_type" ]; then
             APP_TYPE=$(tr -d '\r\n[:space:]' < .rokct/config/app_type)
             echo "🔧 App shell detected (app_type=$APP_TYPE). Selecting composer manifest..."
-            curl -sSL "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/flutter/composer/${APP_TYPE}.json" -o composer.json.tmp
+            curl -sSL --retry 6 "https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/core/utils/flutter/composer/${APP_TYPE}.json" -o composer.json.tmp
             if [ -s composer.json.tmp ] && python3 -c "import json; json.load(open('composer.json.tmp'))" 2>/dev/null; then
               mv composer.json.tmp composer.json
               echo "✅ composer.json set from composer/${APP_TYPE}.json (overwritten)"

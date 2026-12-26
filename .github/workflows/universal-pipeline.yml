@@ -424,19 +424,28 @@ jobs:
   # workflow's 'immediate' strategy would otherwise tag and publish it
   # (supacharge-web run 34115620745 cut v1.2.9 with lint red). PR runs are
   # for the read-only gates above; releases stay push/dispatch/schedule-only.
+  #
+  # A check that should have run counts only when it passed. "Skipped" is good
+  # only for a check that this project type or the caller doesn't have: a check
+  # that fails makes the ones after it skip, so on 2026-12-26 a failed lint
+  # skipped the build and the emulator, and the app began to publish anyway
+  # (sticks run 51924858551, agent queue item 1052). ci-flutter-windows is not
+  # asked: the release builds the Windows app itself and stops when that fails.
   release:
-    needs: [detect-changes, ci-frappe, ci-node, ci-flutter, verify-flutter, observability-compliance, clean-head]
+    needs: [detect-changes, security, lint, ci-frappe, ci-node, ci-flutter, verify-flutter, observability-compliance, clean-head]
     if: |
       always() && 
       github.event_name != 'pull_request' &&
       needs.detect-changes.outputs.trivial != 'true' &&
-      (needs.observability-compliance.result == 'success' || needs.observability-compliance.result == 'skipped') &&
-      (needs.clean-head.result == 'success' || needs.clean-head.result == 'skipped') &&
+      (inputs.project_type != 'frappe' || needs.observability-compliance.result == 'success') &&
+      (inputs.project_type != 'flutter' || !inputs.run_clean_head || needs.clean-head.result == 'success') &&
       (github.ref_name == 'develop' || (
-        (needs.ci-frappe.result == 'success' || needs.ci-frappe.result == 'skipped') &&
-        (needs.ci-node.result == 'success' || needs.ci-node.result == 'skipped') &&
-        (needs.ci-flutter.result == 'success' || needs.ci-flutter.result == 'skipped') &&
-        (needs.verify-flutter.result == 'success' || needs.verify-flutter.result == 'skipped')
+        (!inputs.run_security || needs.security.result == 'success') &&
+        (!inputs.run_lint || needs.lint.result == 'success') &&
+        (inputs.project_type != 'frappe' || !inputs.run_ci || needs.ci-frappe.result == 'success') &&
+        (inputs.project_type != 'node' || !inputs.run_ci || needs.ci-node.result == 'success') &&
+        (inputs.project_type != 'flutter' || !inputs.run_ci || needs.ci-flutter.result == 'success') &&
+        (inputs.project_type != 'flutter' || !inputs.run_ci || !inputs.run_verify || needs.verify-flutter.result == 'success')
       )) &&
       (inputs.build_windows == false || (inputs.build_windows == true && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'develop' || github.ref_name == 'main' || startsWith(github.ref_name, 'build_'))))))
     uses: ./.github/workflows/universal-release.yml
