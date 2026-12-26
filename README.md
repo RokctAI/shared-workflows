@@ -33,11 +33,16 @@ The CI system now supports automated runtime verification to eliminate manual AP
 ### 1. How it works
 On every push (if `run_verify` is enabled), the CI will:
 - Boot a headless Android emulator.
-- Install the **Debug** APK.
+- Install the **Debug** APK, handed over from the build job as a locked file (`app-debug.apk.enc`).
 - Launch the app using the `monkey` tool for maximum compatibility.
 - Wait for the UI to stabilize (using a retry loop) and capture a screenshot (`verification.png`).
 - Capture `logcat` logs (`logs.txt`) including API activity.
 - Upload results as a `verification-results` artifact.
+
+### Debug builds stay inside the workflows
+A release carries no debug APK. A repo with a guided tour gets one locked file, `tour-<tag>.apk.enc`, which only
+`universal-guided-tour.yml` opens (`MONOREPO_PAT`). Every build runs `scripts/app_release/app_settings.py` first, so an
+app gets only the settings its own code reads.
 
 ### 2. Implementation in Flutter
 To benefit from this, your app should support a deterministic verification mode that bypasses login and loading states.
