@@ -11,6 +11,14 @@ on:
       - 'scripts/app_release/plain_notes.sh'
       - 'scripts/tests/test_plain_notes.py'
       - 'scripts/tests/test_release_waits_for_checks.py'
+      - 'scripts/tests/test_open_before_release.py'
+      - 'scripts/tests/test_published_files_stay.py'
+      - 'scripts/tests/test_app_settings.py'
+      - 'scripts/tests/test_apple_tree_lock.py'
+      - 'scripts/app_release/app_settings.py'
+      - '.github/workflows/universal-flutter-verify.yml'
+      - '.github/workflows/universal-guided-tour.yml'
+      - '.github/workflows/universal-apple-release.yml'
       - '.github/workflows/universal-pipeline.yml'
       - '.github/workflows/universal-flutter-build.yml'
       - '.github/workflows/universal-clean-head.yml'
@@ -34,3 +42,11 @@ jobs:
         run: python3 scripts/tests/test_plain_notes.py
       - name: A failed check never leads to a release
         run: python3 scripts/tests/test_release_waits_for_checks.py
+      - name: An app is opened before its release
+        run: python3 scripts/tests/test_open_before_release.py
+      - name: A published version keeps its files
+        run: python3 scripts/tests/test_published_files_stay.py
+      - name: An app gets only the settings it reads
+        run: python3 scripts/tests/test_app_settings.py
+      - name: The Apple release locks what it hands on
+        run: python3 scripts/tests/test_apple_tree_lock.py
