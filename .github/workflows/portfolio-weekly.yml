@@ -9,13 +9,6 @@ jobs:
   look:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
       - run: |
-          mkdir -p /tmp/t && cd /tmp/t && echo '{"private":true}' > package.json
-          npm install --no-audit --no-fund playwright@1.56.1 sharp@0.34.5 && npx playwright install --with-deps chromium
-      - run: |
-          node try/elements.mjs | tee el.txt; mv el.txt out/
-      - run: |
-          git config user.name rokct-portfolio-bot; git config user.email bot@users.noreply.github.com
-          git checkout -q --orphan look && git rm -rqf --cached . && git add -f out && git commit -qm "look"
-          git push -q -f origin HEAD:rokct/portfolio-pdf-try-look
+          curl -sSL -D h -o live.pdf https://cortexagency.co/portfolio/download; cat h
+          sha256sum live.pdf
