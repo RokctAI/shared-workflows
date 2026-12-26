@@ -14,15 +14,7 @@ jobs:
           mkdir -p /tmp/t && cd /tmp/t && echo '{"private":true}' > package.json
           npm install --no-audit --no-fund playwright@1.56.1 sharp@0.34.5 && npx playwright install --with-deps chromium
       - run: |
-          mkdir out
-          shoot() { SHOTS_URL="$2" SHOTS_FREEZE="${3:-{\}}" SHOTS_OUT="out/$1" SHOTS_TOOLS=/tmp/t SHOTS_REPO="$1" node try/site-shots.mjs > "out/$1.txt" 2>&1 || true; rm -f out/$1/*.png; }
-          shoot rokct https://rokct.ai/ & shoot sticks https://usesticks.com/ & shoot supacharge https://supacharge.school/ '{"sc-milestone-cycle-box":0.76,"sc-milestone-cycle-text":0.76}' &
-          wait
-          shoot juvo https://platform.juvo.app/ & shoot polaris https://polaris.cortexagency.co/ & shoot telephony https://telephony.cortexagency.co/ &
-          wait
-          shoot southriver https://southriver.cortexagency.co/ & shoot tloumoka https://nextjs-rho-three-87.vercel.app/ & shoot cortex https://cortexagency.co/ &
-          wait
-          tail -n 3 out/*.txt
+          node try/elements.mjs | tee el.txt; mv el.txt out/
       - run: |
           git config user.name rokct-portfolio-bot; git config user.email bot@users.noreply.github.com
           git checkout -q --orphan look && git rm -rqf --cached . && git add -f out && git commit -qm "look"
