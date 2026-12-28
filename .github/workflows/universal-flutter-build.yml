@@ -227,6 +227,17 @@ jobs:
             ; do
               if [ -e "$p" ]; then git add -- "$p" || true; fi
             done
+            # A shell's own copy of an SDK's native file (android/, ios/, ...) that
+            # compose has just brought up to date goes along with the state that says
+            # so. Without it the next compose finds an old file under a new hash,
+            # takes it for the app's own work and stops (paas_driver's NotifyLook.kt,
+            # 2026-12-28). Only files the shell commits already, and only when they are
+            # exactly what the installer wrote.
+            git ls-files -m -z -- android ios linux macos windows | while IFS= read -r -d '' p; do
+              if python -c 'import hashlib, json, sys; f = sys.argv[1]; h = hashlib.sha256(open(f, "rb").read()).hexdigest(); s = json.load(open(".rokct/cache/install_state.json")); sys.exit(not any(k.get("files", {}).get(f) == h for k in s["packages"].values()))' "$p" 2>/dev/null; then
+                git add -- "$p" || true
+              fi
+            done
             # SDK API docs are composer output too: compose copies each SDK's
             # dart/docs/api/*.md into the shell's docs/api/ and records them in the
             # manifest under .rokct/cache. Staging them here keeps the committed docs in
