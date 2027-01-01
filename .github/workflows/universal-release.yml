@@ -1950,6 +1950,9 @@ jobs:
           # SDK repos are private; the composer injects this token into its
           # git clone URLs (see sdk_composer.py authenticated_git_url).
           MONOREPO_PAT: ${{ secrets.MONOREPO_PAT }}
+          # A build_<business> branch: the app carries that business's own name,
+          # icon and colours (`brands` in the home SDK's manifest).
+          ROKCT_BRAND: ${{ steps.mode.outputs.client_upper }}
           PYTHONUNBUFFERED: "1"
         run: |
           # Shell apps declare pubspec path dependencies into .rokct/cache/,
