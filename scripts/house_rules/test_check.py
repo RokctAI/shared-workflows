@@ -112,6 +112,31 @@ class T(unittest.TestCase):
         line = "CircularProgressIndicator(), // house-rules: allow no-spinners (inside a pressed button)\n"
         self.assertEqual(self.rules({}, {"lib/a.dart": line}), [])
 
+    def test_a_screen_names_no_colour_of_its_own(self):
+        for line in ("color: const Color(0xFFFF6600),", "color: Colors.white,", "color: Colors.grey.shade300,", "color: AppStyle.black,",
+                     "final c = Color.fromRGBO(0, 0, 0, 0.8);", "color: dark ? AppStyle.white : AppStyle.blackColor,"):
+            for path in ("pay/dart/lib/src/a_page.dart", "pay/dart/templates/pages/a_page.dart"):
+                self.assertEqual(self.rules({}, {path: line + "\n"}), ["own-color"], line)
+        for line in ("color: AppStyle.inkFor(Theme.of(context).brightness),", "color: AppStyle.onPrimary,", "color: Colors.transparent,",
+                     "color: AppStyle.whiteOnPrimary,", "color: AppStyle.textPrimary,", "// once Color(0xFFFF6600)", "return Color(0xFF000000 | n);",
+                     "color: Colors.white, // house-rules: allow own-color (the paper a receipt prints on)"):
+            self.assertEqual(self.rules({}, {"pay/dart/lib/src/a_page.dart": line + "\n"}), [], line)
+
+    def test_where_a_colour_may_stand(self):
+        line = "const lime = Color(0xFFB8E05A);\n"
+        for path in ("polaris/dart/lib/src/theme/polaris_brand_colors.dart", "base/dart/lib/src/presentation/theme/app_style.dart",
+                     "a/dart/test/a_test.dart", "a/dart/lib/src/forex_login_page.dart", "a/dart/lib/src/stick_logo.dart"):
+            self.assertEqual(self.rules({}, {path: line}), [], path)
+
+    def test_a_colour_that_only_moved(self):
+        path = "a/dart/lib/src/a_page.dart"
+        d = self.repo({}, {path: "  color: Colors.white,\n"})
+        sh(d, "checkout", "-qb", "next")
+        with open(f"{d}/{path}", "w") as f:
+            f.write("if (x)\n      color: Colors.white,\n")
+        sh(d, "commit", "-qam", "next")
+        self.assertEqual(check.check(d, "pr", "next", None, None).failures, [])
+
     def test_no_public_page_shows_an_address(self):
         page = "agent/nextjs/templates/app/help/page.tsx"
         at = "help" + "@usesticks.com"
