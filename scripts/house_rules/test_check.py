@@ -122,6 +122,24 @@ class T(unittest.TestCase):
                      "color: Colors.white, // house-rules: allow own-color (the paper a receipt prints on)"):
             self.assertEqual(self.rules({}, {"pay/dart/lib/src/a_page.dart": line + "\n"}), [], line)
 
+    def test_whats_new_is_for_any_customer(self):
+        for line in ("- The list is shorter, as you asked.", "- Ray's cashier records sales.", "- Supacharge opens on 13 January.",
+                     "- The engine is faster.", "- Mends #2264.", "- 1,513 tests passed.", "- Made by Claude.", "- Shaped by your feedback."):
+            self.assertEqual(self.rules({}, {"docs/releases/v1.2.59.md": "# Sticks v1.2.59\n\n" + line + "\n"}), ["words-for-people"], line)
+        for line in ("- Tell a Stick what you sold, and after your yes it is in your books.", "- When a Stick asks, you see the next question at once.",
+                     "- Ask for more whenever you want the long version.", "- Take an array of tests with you to class.", "- Press 1 to start."):
+            self.assertEqual(self.rules({}, {"docs/releases/v1.2.59.md": "# Sticks v1.2.59\n\n" + line + "\n"}), [], line)
+        self.assertEqual(self.rules({}, {"docs/releases/v2.0.0.md": "# Juvo v2.0.0\n\n- Juvo brings parcels now.\n"}), [])
+        self.assertEqual(self.rules({}, {"docs/notes.md": "- The list is shorter, as you asked.\n"}), [])
+
+    def test_the_servers_whats_new_is_for_any_customer(self):
+        def rules(row):
+            return self.rules({}, {"platform/whats_new.json": json.dumps({"updates": [row]}, indent=2)})
+        self.assertEqual(rules({"update": "2.5.127", "nothing": "only the engine, #812"}), [])
+        self.assertEqual(rules({"update": "2.5.127", "lines": [{"text": "Send a quote as a PDF.", "way": "Home, tap a Stick"}]}), [])
+        self.assertEqual(rules({"update": "2.5.127", "lines": [{"text": "Cortex gets its quotes back.", "way": "Home"}]}), ["words-for-people"])
+        self.assertEqual(rules({"update": "2.5.127", "lines": [{"text": "A new list.", "way": "On the hub, Tasks"}]}), ["words-for-people"])
+
     def test_where_a_colour_may_stand(self):
         line = "const lime = Color(0xFFB8E05A);\n"
         for path in ("polaris/dart/lib/src/theme/polaris_brand_colors.dart", "base/dart/lib/src/presentation/theme/app_style.dart",
