@@ -27,87 +27,33 @@ jobs:
           name: flutter-apks
           path: build/app/outputs/flutter-apk/
 
+      - name: Unlock Debug APK
+        shell: bash
+        env:
+          DEBUG_KEY: ${{ secrets.MONOREPO_PAT }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          [ -f "$APK.enc" ] || { echo "No debug APK was handed over."; exit 0; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:DEBUG_KEY -in "$APK.enc" -out "$APK"
+          rm "$APK.enc"
+
       - name: Setup Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: 'zulu'
           java-version: '17'
 
-      # reactivecircus/android-emulator-runner executes each line of its
-      # `script:` input as a SEPARATE `sh -c` command: multi-line if/fi blocks
-      # die with 'Syntax error: end of file unexpected (expecting "fi")' and
-      # variables do not survive between lines. Write the whole verification
-      # flow to a file first, then hand the runner a single-line invocation.
-      - name: Prepare Verification Script
+      # The test itself lives in RokctAI/The-Rokct-Protocol tools/app_tests: the
+      # app has to stay open and show a page with words on it. It opens the
+      # release APK, the file people install.
+      - name: Fetch the Opening Test
+        shell: bash
         run: |
-          cat > verify_app.sh <<'SCRIPT'
-          #!/usr/bin/env bash
-          set -e
-
-          DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
-          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
-          APK_PATH=""
-
-          if [ -f "$DEBUG_APK" ]; then
-            echo "✅ Using Debug APK: $DEBUG_APK"
-            APK_PATH="$DEBUG_APK"
-          elif [ -f "$RELEASE_APK" ]; then
-            echo "⚠️ Debug APK missing, using Release APK: $RELEASE_APK"
-            APK_PATH="$RELEASE_APK"
-          else
-            echo "❌ ERROR: No APK found at $DEBUG_APK or $RELEASE_APK"
-            exit 1
-          fi
-
-          echo "🚀 Installing APK: $APK_PATH"
-          adb install "$APK_PATH"
-
-          echo "🧹 Clearing logs..."
-          adb logcat -c
-
-          echo "🎬 Launching App..."
-          adb shell monkey -p "$PACKAGE_NAME" -c android.intent.category.LAUNCHER 1
-
-          echo "⏳ Waiting for UI to render (Retry Loop)..."
-          ATTEMPT=1
-          MAX_ATTEMPTS=5
-          SUCCESS=false
-
-          while [ $ATTEMPT -le $MAX_ATTEMPTS ]; do
-            echo "📸 Capture Attempt $ATTEMPT/$MAX_ATTEMPTS..."
-            adb shell screencap -p /sdcard/verification.png
-            adb pull /sdcard/verification.png verification.png
-
-            if [ -s verification.png ]; then
-              echo "✅ Screenshot captured successfully."
-              SUCCESS=true
-              break
-            fi
-
-            echo "⏳ Empty screenshot, waiting 5s before retry..."
-            sleep 5
-            ATTEMPT=$((ATTEMPT + 1))
-          done
-
-          if [ "$SUCCESS" = false ]; then
-            echo "❌ Failed to capture a valid screenshot after $MAX_ATTEMPTS attempts."
-            exit 1
-          fi
-
-          echo "📜 Capturing Logs..."
-          adb logcat -d > logs.txt
-
-          echo "🏁 Checking if app is still running..."
-          if adb shell pidof "$PACKAGE_NAME" > /dev/null; then
-            echo "✅ App is running."
-          else
-            echo "❌ App is NOT running. It might have crashed."
-            exit 1
-          fi
-
-          echo "✅ Verification complete."
-          SCRIPT
-          chmod +x verify_app.sh
+          curl -sSfL --retry 4 https://raw.githubusercontent.com/RokctAI/The-Rokct-Protocol/main/tools/app_tests/open_app.py -o open_app.py
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          [ -f "$APK" ] || APK=build/app/outputs/flutter-apk/app-debug.apk
+          [ -f "$APK" ] || { echo "::error::No APK to open."; exit 1; }
+          echo "APK=$APK" >> "$GITHUB_ENV"
 
       # GitHub's Linux runners support KVM, but /dev/kvm is not accessible
       # to the runner user by default - without this rule the emulator
@@ -134,8 +80,6 @@ jobs:
         id: verify
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        env:
-          PACKAGE_NAME: ${{ inputs.package_name }}
         with:
           api-level: 34
           target: google_apis
@@ -143,7 +87,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash ./verify_app.sh
+          script: python3 open_app.py "$APK" --out opened
 
       - name: Reset Emulator State Before Retry
         if: steps.verify.outcome == 'failure'
@@ -159,8 +103,6 @@ jobs:
         if: steps.verify.outcome == 'failure'
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        env:
-          PACKAGE_NAME: ${{ inputs.package_name }}
         with:
           api-level: 34
           target: google_apis
@@ -168,7 +110,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash ./verify_app.sh
+          script: python3 open_app.py "$APK" --out opened
 
       # Structured failure record (failure-record.json) for a verify that
       # failed on both attempts: consumer, stage, API cmd (only when logcat
@@ -195,8 +137,8 @@ jobs:
           FR=.github/shared-workflows/scripts/failure_record.py
           if [ -f "$FR" ]; then
             python3 "$FR" write --out failure-record.json --stage emulator-verify \
-              --log logs.txt --class runtime \
-              --screenshot-artifact verification-results --screenshot-file verification.png || true
+              --log opened/as-installed.log --class runtime \
+              --screenshot-artifact verification-results --screenshot-file opened/01-first-page.png || true
             [ -s failure-record.json ] && { python3 "$FR" render failure-record.json >> "$GITHUB_STEP_SUMMARY" || true; }
           fi
           rm -rf .github/shared-workflows
@@ -225,6 +167,4 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: verification-results
-          path: |
-            verification.png
-            logs.txt
+          path: opened/

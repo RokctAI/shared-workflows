@@ -535,33 +535,39 @@ jobs:
           sed -i '/^[[:space:]]*#/d; /^[[:space:]]*$/d' ".env/production.env"
           echo "✅ .env/production.env ready for Flutter ($(wc -l < .env/production.env) keys)."
 
-      # The tour runs the latest published release's debug APK instead of
-      # building its own, so the emulator legs never compile the app. The
-      # APK must have been built with --dart-define=TOUR_MODE=true (demo
-      # fixtures); the release build in universal-release.yml must set that
-      # define or the tour runs against the production sign-in flow. The file
-      # is downloaded to the path every later step reads.
-      - name: Download Latest Release Debug APK
+      # The tour runs the latest published release's tour APK instead of
+      # building its own, so the emulator legs never compile the app.
+      # universal-release.yml builds it with --dart-define=TOUR_MODE=true
+      # (demo fixtures) and locks it with the secret that opens it here. It
+      # is written to the path every later step reads.
+      - name: Download Latest Release Tour APK
         id: build-apk
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TOUR_KEY: ${{ env.MONOREPO_PAT }}
         run: |
           TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')
           if [ -z "$TAG" ]; then
-            echo "::error::No published release in $GITHUB_REPOSITORY, so there is no debug APK for the tour."
+            echo "::error::No published release in $GITHUB_REPOSITORY, so there is no tour APK."
             exit 1
           fi
           rm -rf build/tour-download
           mkdir -p build/tour-download build/app/outputs/flutter-apk
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'app-debug-*.apk' --dir build/tour-download --clobber
-          COUNT=$(find build/tour-download -maxdepth 1 -type f -name 'app-debug-*.apk' | wc -l)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'tour-*.apk.enc' --dir build/tour-download --clobber || true
+          COUNT=$(find build/tour-download -maxdepth 1 -type f -name 'tour-*.apk.enc' | wc -l)
           if [ "$COUNT" -ne 1 ]; then
-            echo "::error::Release $TAG has $COUNT app-debug-*.apk assets; expected exactly one."
+            echo "::error::Release $TAG has $COUNT tour-*.apk.enc files; expected exactly one. A release from before 2026-12-23 has none: make a new release first."
             exit 1
           fi
-          mv build/tour-download/app-debug-*.apk build/app/outputs/flutter-apk/app-debug.apk
-          echo "Tour uses the debug APK of release $TAG."
+          if [ -z "$TOUR_KEY" ] || ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:TOUR_KEY \
+              -in "$(find build/tour-download -maxdepth 1 -type f -name 'tour-*.apk.enc')" -out build/app/outputs/flutter-apk/app-debug.apk; then
+            rm -f build/app/outputs/flutter-apk/app-debug.apk
+            echo "::error::The tour APK of release $TAG does not open with this MONOREPO_PAT. If the secret changed since that release, make a new release."
+            exit 1
+          fi
+          rm -rf build/tour-download
+          echo "Tour uses the tour APK of release $TAG."
 
       # The debug build leaves a Gradle daemon (and a Kotlin compile daemon)
       # resident, idling on their multi-GB heaps for hours by default. The
@@ -996,7 +1002,7 @@ jobs:
           CAP_PID=$!
 
           TEST_EXIT=0
-          # The debug-slot APK downloaded above already contains the tour
+          # The tour APK downloaded above already contains the tour
           # runner (release.yml builds it with -t integration_test/
           # guided_tour_test.dart and TOUR_MODE=true), so the runner runs
           # against that binary and nothing is compiled here. flutter drive
