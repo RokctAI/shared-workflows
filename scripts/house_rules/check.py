@@ -92,6 +92,10 @@ DEFAULTS = {
     # palette, drawings, logos, pictures to share and the sign-in pages Ray approved with a look of their own.
     "own_color_free": ["**/app_style.dart", "**/*brand_color*.dart", "**/*palette*.dart", "**/theme/**", "**/*logo*.dart",
                        "**/*splash*.dart", "**/*share_card*.dart", "**/*share_cover*.dart", "**/*login_page*.dart", "**/*painter*.dart"],
+    # Rule: what an app shows people under "What's new" is written for any customer (Ray 2027-01-02).
+    "people_paths": ["docs/releases/*.md", "platform/whats_new.json"],
+    # The owner's own businesses. An app may say its own name: the one its release file has in the heading.
+    "people_names": ["Supacharge", "Juvo", "Cortex", "Polaris"],
     # Rule: PR body format.
     "require_pr_body": True,
     # Conventional PR title (feat:, fix(scope): ...), for repos whose semantic check needs it.
@@ -139,6 +143,31 @@ OWN_COLOR_RE = re.compile(
     r"starColor|doorColor|bgGrey|mainBack|mainBackDark|dontHaveAccBtnBack|dontHaveAnAccBackDark|borderColor|borderDark|differBorderColor|"
     r"tabBarBorderColor|outlineButtonBorder|iconButtonBack|dragElement|dragElementDark|separatorDot|recommendBg|bannerBg|"
     r"enterOrderButton|orderButtonColor|dotColor|switchBg|bottomNavigationBarColor|unselected\w+)\b")
+
+# Words that tell a customer who asked, who made it or how it is built, in place of what they can do now.
+NOT_FOR_PEOPLE = [
+    (r"\b(?:as |when |since |because )?you(?: had| have|'ve)? (?:asked|wanted|approved|said|reported|told us|pointed out|ruled)\b", "it answers one person"),
+    (r"\byour (?:ruling|feedback)\b", "it answers one person"),
+    (r"\b(?:Ray|Claude|Duet)\b", "it names who asked or who made it"),
+    (r"\b(?:[Pp]ulsar|[Ff]rappe|[Tt]enants?|[Hh]ub|[Bb]ackend|[Ee]ngine|[Pp]atch(?:es)?|[Pp]ull request|PR|CI|API|SDK|APK)\b", "it says how it is built"),
+    (r"(?<![\w&])#\d{2,}\b", "it has a number from our own work"),
+    (r"\b[Uu]nit tests?\b|\b\d+ tests?\b|\btests? passed\b", "it is about our tests"),
+]
+
+
+def not_for_people(path, text, names, heading):
+    """Why a line under What's new isn't for any customer, or None."""
+    if path.endswith(".json"):  # only the words people read, not the reason an update shows nothing
+        text = " ".join(re.findall(r'"(?:text|way)"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"', text))
+    for pat, why in NOT_FOR_PEOPLE:
+        found = re.search(pat, text)
+        if found:
+            return f"{why}: {found.group(0)}"
+    for name in names:
+        if re.search(r"\b" + re.escape(name) + r"\b", text, re.I) and name.lower() not in heading.lower():
+            return f"it is about one business: {name}"
+    return None
+
 
 ICON_GLOBS = ["**/ic_launcher*.png", "**/ic_launcher*.webp", "**/AppIcon.appiconset/**",
               "**/*.icns", "**/app_icon*.png", "**/app_icon*.ico", "**/launcher_icon*.png",
@@ -276,6 +305,8 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
         is_site = path.endswith(SITE_EXTS) and match(path, site_paths) and not match(path, cfg["site_private"]) and not is_test
         is_screen = on("own-color") and re.search(r"(^|/)dart/(lib|templates)/.*\.dart$", path) and not is_test \
             and not match(path, cfg["own_color_free"])
+        is_people = on("words-for-people") and match(path, cfg["people_paths"])
+        heading = git(repo, "show", f"{head}:{path}").split("\n", 1)[0] if is_people and path.endswith(".md") else ""
         was = []
 
         def gone():  # the lines this change takes away here: one that only moved is not new
@@ -319,6 +350,12 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
                        "Draw it with <HiddenEmail name=\"help\" site=\"example.com\" />, or words that may hold one with "
                        "<EmailText text={words} /> (core base/nextjs docs/hidden-email.md). Only for signed-in people? Mark the "
                        "line: house-rules: allow no-plain-email.")
+            if is_people and not allowed(text, "words-for-people"):
+                why = not_for_people(path, text, cfg["people_names"], heading)
+                if why:
+                    r.fail("words-for-people", where, f"What's new speaks to every customer, and {why} (Ray 2027-01-02).",
+                           "Say what anybody who uses it can do now, and the way there. What changed for the owner behind the screens goes to "
+                           "him in the chat, never into this file.")
             if on("branding") and is_copy:
                 for pat, fix in BRANDING:
                     if re.search(pat, text, re.I if "bot" in pat else 0) and not allowed(text, "branding"):
