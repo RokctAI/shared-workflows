@@ -88,6 +88,10 @@ DEFAULTS = {
     "site_paths": ["**/nextjs/templates/**", "**/nextjs/src/**"],
     # Signed-in pages, what only the server reads, and the shared code that hides an address.
     "site_private": ["**/handson/**", "**/admin/**", "**/manager/**", "**/app/api/**", "**/hidden-email.ts", "**/hidden-email.client.tsx"],
+    # Rule: a screen takes the running app's colours (Ray 2026-12-28). Files that may name a colour of their own: an app's
+    # palette, drawings, logos, pictures to share and the sign-in pages Ray approved with a look of their own.
+    "own_color_free": ["**/app_style.dart", "**/*brand_color*.dart", "**/*palette*.dart", "**/theme/**", "**/*logo*.dart",
+                       "**/*splash*.dart", "**/*share_card*.dart", "**/*share_cover*.dart", "**/*login_page*.dart", "**/*painter*.dart"],
     # Rule: PR body format.
     "require_pr_body": True,
     # Conventional PR title (feat:, fix(scope): ...), for repos whose semantic check needs it.
@@ -127,6 +131,14 @@ BRANDING = [
     (r"\bSticks OS\b", "Never 'Sticks OS'. Say 'Sticks' or 'the Sticks platform'."),
     (r"\b(?:chat)?bots?\b", "A Stick is never a 'bot'. Say 'Stick'."),
 ]
+
+# A colour written down in a screen. AppStyle's names here are single colours that no app can change and no mode turns.
+OWN_COLOR_RE = re.compile(
+    r"\bColor\(0x[0-9A-Fa-f]{6,8}\s*\)|\bColor\.from(?:ARGB|RGBO)\(\s*\d|(?<![\w.])Colors\.(?!transparent\b)\w+"
+    r"|\bAppStyle\.(?:black|blackColor|white|blackWithOpacity|whiteWithOpacity|textGrey|text|textHint|hintColor|icons|green|red|redBg|"
+    r"starColor|doorColor|bgGrey|mainBack|mainBackDark|dontHaveAccBtnBack|dontHaveAnAccBackDark|borderColor|borderDark|differBorderColor|"
+    r"tabBarBorderColor|outlineButtonBorder|iconButtonBack|dragElement|dragElementDark|separatorDot|recommendBg|bannerBg|"
+    r"enterOrderButton|orderButtonColor|dotColor|switchBg|bottomNavigationBarColor|unselected\w+)\b")
 
 ICON_GLOBS = ["**/ic_launcher*.png", "**/ic_launcher*.webp", "**/AppIcon.appiconset/**",
               "**/*.icns", "**/app_icon*.png", "**/app_icon*.ico", "**/launcher_icon*.png",
@@ -213,6 +225,11 @@ def added_lines(repo, base, head, path):
     return lines
 
 
+def removed_lines(repo, base, head, path):
+    out = git(repo, "diff", "-U0", f"{base}...{head}", "--", path)
+    return {line[1:].strip() for line in out.splitlines() if line.startswith("-") and not line.startswith("---")}
+
+
 def allowed(line, rule):
     return re.search(r"house-rules:\s*allow\s+" + re.escape(rule), line) is not None
 
@@ -257,6 +274,15 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
         # A test may name a spinner to prove that none shows.
         is_test = path.endswith("_test.dart") or re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[jt]sx?$", path)
         is_site = path.endswith(SITE_EXTS) and match(path, site_paths) and not match(path, cfg["site_private"]) and not is_test
+        is_screen = on("own-color") and re.search(r"(^|/)dart/(lib|templates)/.*\.dart$", path) and not is_test \
+            and not match(path, cfg["own_color_free"])
+        was = []
+
+        def gone():  # the lines this change takes away here: one that only moved is not new
+            if not was:
+                was.append(removed_lines(repo, base, head, path))
+            return was[0]
+
         for n, text in lines:
             where = f"{path}:{n}"
             if on("secrets"):
@@ -281,6 +307,13 @@ def check(repo, base, head, pr_body, pr_title, pr_artifacts=()) -> Result:
                 r.fail("no-spinners", where, "adds a loading spinner; our UI loads with shimmers only (Ray).",
                        "Show the shape of what is loading instead: Skeleton and SkeletonList in an app (core base/dart "
                        "components/loading/skeleton.dart), components/ui/loading-shapes.tsx on the web (core base/nextjs).")
+            if is_screen and not text.lstrip().startswith("//") and OWN_COLOR_RE.search(text) and not allowed(text, "own-color") \
+                    and text.strip() not in gone():
+                r.fail("own-color", where, f"names a colour of its own: {OWN_COLOR_RE.search(text).group(0)} (Ray 2026-12-28).",
+                       "Ask for its role, so every app shows its own in light and dark: AppStyle.inkFor, secondaryInkFor, faintFor, cardFor, "
+                       "cardAltFor, surfaceFor, strokeFor and primaryFor take Theme.of(context).brightness; onPrimaryFor and onInkFor are for "
+                       "words on those fills; good, waiting, alert and onAlert mean something; scrim and onScrim lie over a picture, shadow "
+                       "under a card. Meant to be this colour anywhere? Say why on the line: house-rules: allow own-color (reason).")
             if on("no-plain-email") and is_site and plain_email(path, text) and not allowed(text, "no-plain-email"):
                 r.fail("no-plain-email", where, f"{plain_email(path, text)}; no public page shows bots an address (Ray 2026-12-23).",
                        "Draw it with <HiddenEmail name=\"help\" site=\"example.com\" />, or words that may hold one with "
